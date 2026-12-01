@@ -727,6 +727,27 @@ val set_fresh_sym_supply: nat -> desugM unit
 let set_fresh_sym_supply n =
   modify_inner (fun st -> ((), <| st with fresh_sym_supply= n |>))
 
+(* stable-names (opt-in, Translation_effect.stable_key): a statement's
+   desugaring draws from its own range, phase 0; the parent's count
+   resumes afterwards *)
+val with_stable_scope: forall 'a. Loc.t -> desugM 'a -> desugM 'a
+let with_stable_scope loc m =
+  read_config >>= fun conf ->
+  match (if conf.elab_conf.Translation_effect.stable_names
+         then Translation_effect.stable_key 0 loc else Nothing) with
+    | Nothing -> m
+    | Just key ->
+        get_fresh_sym_supply >>= fun sup ->
+        match Translation_effect.stable_enter key sup with
+          | Nothing -> m
+          | Just sup_in ->
+              set_fresh_sym_supply sup_in >>
+              m >>= fun a ->
+              set_fresh_sym_supply sup >>
+              return a
+        end
+  end
+
 (* address-space-bound slice (2026-09-17): read the seeded address-space top for the
    const-expr mini-run (cabs_to_ail.lem, the evalIntegerConstantExpression call). *)
 val get_address_space_top: desugM integer

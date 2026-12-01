@@ -818,7 +818,10 @@ def frontendTU [LemFuel] [CerberusImpl.ImplProfile] [CerbGlobal.Switches] (quiet
       is_CHERI := CerbGlobal.is_CHERI ()
       is_CN := CerbGlobal.backend_name () == "Cn"
       strict_pointer_arith := CerbGlobal.has_strict_pointer_arith ()
-      branching_on_unspec := .Elab_UB }
+      branching_on_unspec := .Elab_UB
+      -- stable-names (opt-in): CERB_STABLE_NAMES=1 numbers each statement's
+      -- fresh symbols from its source position (Translation_effect.stable_key)
+      stable_names := (← IO.getEnv "CERB_STABLE_NAMES") == some "1" }
   -- pipeline.ml:254 `let desug_conf = Cabs_to_ail_effect.{ elab_conf } in`
   let desugConf : desug_config := { elab_conf := elabConf }
   let desugRes ← (CerberusFresh.forceIO

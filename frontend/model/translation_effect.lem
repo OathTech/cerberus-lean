@@ -54,6 +54,10 @@ type elab_config = <|
   is_CN: bool;
   strict_pointer_arith: bool;
   branching_on_unspec: elab_ub_or_nd;
+  (* stable-names (opt-in): number a statement's fresh symbols from its
+     source position, so that deleting a statement renames nothing else
+     (stable_key below); false keeps the single stream *)
+  stable_names: bool;
 (*
 has_switch Global.SW_inner_arg_temps ---> USE calling_convention
 *)
@@ -66,6 +70,7 @@ let elab_config callconv is_PNVI is_CHERI is_CN strict_pointer_arith branching_o
   is_CN= is_CN;
   strict_pointer_arith= strict_pointer_arith;
   branching_on_unspec= branching_on_unspec;
+  stable_names= false;
 |>
 
 (* C1: the initial elaboration state is seeded from the pipeline's single
@@ -174,6 +179,60 @@ let with_fresh_supply f =
 
 (* TODO: this does not need to be in the monad, but it is useful to unsure
    proper ordering (for "intuitive" sym number) *)
+(* stable-names (opt-in, elab_config.stable_names). A statement's fresh
+   numbers start at a base derived from its source position and phase,
+   (desugaring 0, elaboration 1, loop labels 2, case labels 3):
+     stable_base + ((line * 2^14 + col) * 4 + phase) * 2^16 + i.
+   Its children get their own bases, and the parent's count resumes where
+   it was, so deleting a statement leaves every other number unchanged.
+   A statement at its parent's position (desugared for loops, macros)
+   shares the parent's range. Distinctness is not by construction (two
+   siblings at one position, more than 2^16 mints at one position): it
+   is checked per program by the consumer. Numbers outside every range
+   (no position) come from the single stream, which the entry lifts to
+   stable_top, above every range, for the run's supply. *)
+val stable_base: nat
+let stable_base = 72057594037927936
+val stable_top: nat
+let stable_top = 288230376151711744
+val stable_key: nat -> Loc.t -> maybe nat
+let stable_key phase loc =
+  match Loc.stable_pos loc with
+    | Just (line, col) ->
+        if line < 1048576 && col < 16384 then
+          Just (stable_base + (((line * 16384 + col) * 4 + phase) * 65536))
+        else Nothing
+    | Nothing -> Nothing
+  end
+(* the supply for a scope keyed by key, entered with supply sup:
+   Nothing when the scope continues sup's (same position) *)
+val stable_enter: nat -> nat -> maybe nat
+let stable_enter key sup =
+  if key <= sup && sup < key + 65536 then Nothing else Just key
+
+val with_stable_scope: forall 'a. Loc.t -> elabM 'a -> elabM 'a
+let with_stable_scope loc m =
+  fun conf st ->
+    match (if conf.stable_names then stable_key 1 loc else Nothing) with
+      | Nothing -> m conf st
+      | Just key ->
+          match stable_enter key st.fresh_supply with
+            | Nothing -> m conf st
+            | Just sup ->
+                let (a, st') = m conf <| st with fresh_supply= sup |> in
+                (a, <| st' with fresh_supply= st.fresh_supply |>)
+          end
+    end
+
+(* a case label: keyed by the case statement's position when stable *)
+val fresh_elab_case_label: Loc.t -> elabM Symbol.sym
+let fresh_elab_case_label loc =
+  read_config >>= fun conf ->
+  match (if conf.stable_names then stable_key 3 loc else Nothing) with
+    | Just n -> return (Symbol.set_symbol_description (Symbol.fresh_given_int (Symbol.digest ()) n) (Symbol.SD_Id ("case_" ^ show n)))
+    | Nothing -> fresh_elab_pretty_with_id (fun x -> "case_" ^ show x)
+  end
+
 val wrapped_fresh_symbol: C.core_base_type -> elabM wrapped_symbol
 let wrapped_fresh_symbol bTy =
   fresh_elab_sym Symbol.SD_None >>= fun sym ->

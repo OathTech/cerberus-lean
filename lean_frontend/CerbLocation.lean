@@ -213,6 +213,13 @@ def withRegionsAndCursor (locs : List Loc) (locOpt : Option Loc) : Loc :=
 
 /-! ## Queries -/
 
+/-- stable-names (opt-in): the (line, column) where a location starts, the
+    key the elaborator's stable numbering derives a statement's fresh
+    symbols from (Translation_effect.stable_key). -/
+def stablePos : Loc → Option (Nat × Nat)
+  | .unknown | .other _ | .regions [] _ => none
+  | .point pos | .region pos _ _ | .regions ((pos, _) :: _) _ => some (pos.line, pos.col)
+
 def getFilename : Loc → Option String
   | .unknown | .regions [] _ => none
   | .other _ => some "<internal>"
