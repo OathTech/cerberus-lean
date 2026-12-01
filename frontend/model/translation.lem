@@ -3955,10 +3955,17 @@ let rec translate_stmt stdlib tagDefs f env stmt : E.elabM (C.expr unit) =
           List.map (fun (sym, ident_loc, (_, _, ty)) ->
             Caux.pkill (Loc.with_cursor_from loc ident_loc) (C.Static ty) (Caux.mk_sym_pe sym)
           ) decls_with_loc in
+        (* stable-names: the block's chain starts with a skip of its own, so
+           the block's annotations (add_loc, add_stmt below), which land on
+           the chain's outermost node, are on a node no statement deletion
+           removes; otherwise deleting a block's first statement moves them
+           onto the next statement's link (and into its labels'
+           continuations) *)
+        let stable_head = if conf.E.stable_names then [Caux.mk_skip_e] else [] in
         E.return (
           (* NOTE: we sequence (left-to-right) the creates and kills of the block-scoped objects *)
           Caux.mk_sseqs (lit_pats_core_creates ++ pats_core_creates ++ cheri_const_intrinsic) begin
-            Caux.mk_unit_sseq (core_ss ++ core_kills ++ pat_core_kills)
+            Caux.mk_unit_sseq (stable_head ++ core_ss ++ core_kills ++ pat_core_kills)
               Caux.mk_skip_e
           end
         )
