@@ -2221,9 +2221,12 @@ def main (args : List String) : IO Unit := do
   let contents ← if libraryOnly then pure [] else readInputs restArgs
   let mut tunits : List (String × translation_unit) := []
   let mut idx := 0
+  -- stable names (opt-in): the program's lexing positions are set to their
+  -- source positions (CabsImport.normLexingPositions)
+  let stableNames := (← IO.getEnv "CERB_STABLE_NAMES") == some "1"
   for content in contents do
     idx := idx + 1
-    match CabsImport.parseJsonWithAllLabels content with
+    match CabsImport.parseJsonWithAllLabelsStable stableNames content with
     | .error e =>
       if batchMode then
         IO.println s!"Error \{msg: \"cabs-json parse error: {CerbEscape.text e}\"}"
