@@ -64,9 +64,11 @@ if ladder && [[ "$(uname -s)" != Linux ]]; then
 fi
 
 section "Tools"
-for t in git python3 opam make cc; do
+for t in git python3 opam make; do
     if command -v "$t" > /dev/null 2>&1; then ok "$t"; else miss "$t not on the path" "install $t"; fi
 done
+if command -v cc > /dev/null 2>&1 || command -v gcc > /dev/null 2>&1; then ok "a C compiler (cc or gcc)"
+else miss "no C compiler (cc or gcc) on the path" "install a C toolchain"; fi
 if command -v sha256sum > /dev/null 2>&1 || command -v shasum > /dev/null 2>&1; then ok "sha256sum or shasum"
 else miss "neither sha256sum nor shasum on the path" "install one (coreutils, or perl's shasum)"; fi
 if ladder; then

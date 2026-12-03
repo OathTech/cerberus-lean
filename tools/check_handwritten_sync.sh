@@ -93,7 +93,8 @@ MSG
 # No `mapfile` (bash 4): macOS ships bash 3.2. The carriage return is spelled $'\r': BSD sed
 # reads a `\r` in a script as the letter r.
 entries=()
-while IFS= read -r entry; do
+# (`|| [[ -n "$entry" ]]`: a last line without a newline is still an entry, as mapfile read it)
+while IFS= read -r entry || [[ -n "$entry" ]]; do
   [[ -n "$entry" ]] && entries+=("$entry")
 done < <(sed -n '/^[A-Za-z]/p' "$MANIFEST" | sed -e $'s/\r$//' -e 's/[[:space:]]*$//')
 [[ ${#entries[@]} -gt 0 ]] || fail "copy-set manifest $MANIFEST_REL lists no files — an empty copy set is a FAIL, not a vacuous pass"

@@ -260,6 +260,18 @@
 # recorded nothing; the charter's premise was wrong), and `--impl-profile=hafnium` is accepted under the concrete memory model
 # only (finding 8: the VIP driver, a copy of this file, refuses it; one test on Impl_mem.name replaces the CHERI-only one).
 # Single-row edit, no --refresh; no generated file moved.
+# NOTE 2026-12-03 (portable build, branch feature/portable-build; record
+# lean_frontend/docs/2026-12-03_portable-build-record.md; [AGENT 2026-12-03], each hunk read by the independent pre-merge
+# review of 4bcd42ac6, which found these four rows un-re-pinned): the build path made usable on macOS and without GNU tools.
+# Makefile: the in-place edit of Core_run.lean uses $(SEDI) (BSD sed took `-e` as a backup suffix); LEAN_SYSROOT read with
+# `lake env sh -c` in place of printenv. tools/check_handwritten_sync.sh: the manifest read with a `while read` loop in place
+# of bash 4's mapfile, the carriage return spelled for BSD sed. tools/check_lem_sync.sh, tools/check_driver_fresh.sh:
+# sha256sum, else shasum -a 256 (same output format; the pipeline is otherwise the same, so existing stamps verify).
+# No oracle semantics, no generated file and no [files] row moved. Single-row edits, no --refresh: [source-content]
+# Makefile 2332dc13... -> e0c89b08...;
+# tools/check_driver_fresh.sh 50ad2019... -> c5a9b4bb...;
+# tools/check_handwritten_sync.sh 98b24dd3... -> feba7abe...;
+# tools/check_lem_sync.sh e05d28dd... -> b15d679a....
 [meta]
 merge-base=c3ff8c53f05982745f9b3a10b3d05442e214bcb5
 lem-pin=2220010bc25f0c5682d8200f016e786ee66d65c6
@@ -374,7 +386,7 @@ tools/gen_version.ml
 util/cerb_fresh.ml
 util/cerb_location.ml
 [source-content]
-100644 2332dc13fc4db8f954bd7cc3acd26ca33a035f395956058f1c2f929ab30321a7 Makefile
+100644 e0c89b08416206af9b51dae0f7854312c76a22fd8f917cff66e7f78fc0a24b4d Makefile
 100644 31d182c1d1e716379f77ffcde0c34c5965a9af7b251cc328365f95ec9c4da359 backend/common/ail_sym_hwm.ml
 100644 e8c196998d46a6d44c6ecbcbf109d877d409ffff28b9310662446219a879e7c9 backend/common/driver_ocaml.ml
 100644 91d09d39c2b2e4ef9b870ea665f588f446ca7b5bb84e6701211861ff2a36565e backend/common/driver_ocaml.mli
@@ -476,9 +488,9 @@ util/cerb_location.ml
 100644 8ebc9ccadea572e29bab5bd8fec558c6cd413c5b5cfd5fcbbc49b526ab0a315a runtime/libcore/std.core
 100644 5910f73d116519cc38ba8ef5f32db92a9a060542993ae0cc314a30bde8ec7a00 runtime/libcore/std_inner_arg_temps.core
 100755 1ce6bec364c776eff05b934a640c8089ea283a45af9a2d2478771d563a9699bd scripts/common.sh
-100755 50ad201912960d4fffed4a1a9b53754df5f10a24e9a012bb000b746dd2a605f8 tools/check_driver_fresh.sh
-100755 98b24dd3dc65258ed8e10e019e5efb5c329501321f1b5b247190fc3163ad245c tools/check_handwritten_sync.sh
-100755 e05d28ddb60e82f04da68f36100337d4333cd34010c4b7e6ef8be999f8365ce5 tools/check_lem_sync.sh
+100755 c5a9b4bbe4036bd4199b7a5bf18b6a7c08b2cdd02b0a607540c3049834e6900f tools/check_driver_fresh.sh
+100755 feba7abeb1c5664a6b2cfddb7b8133247b9a4aec0f8c51399466e5d0025b417e tools/check_handwritten_sync.sh
+100755 b15d679a45636ab96fcfbb58d44aa59b6e3813a52f46ba98c252ac44219da9d6 tools/check_lem_sync.sh
 100644 792b3cf7a1990e7b81a700d1463817d8a878c4903b85ef0fea47a6ec82449c94 tools/gen_version.ml
 100644 ee912ae7803e9d42fbf5ef85fdac484586571d4f4b2eb17745431ca9c19aacf8 util/cerb_fresh.ml
 100644 90c87a67406af33bf3e2f1a41ee8386cdf18f52ffcacc40591384de2da5fb9da util/cerb_location.ml

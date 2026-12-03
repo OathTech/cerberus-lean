@@ -15,7 +15,10 @@
 #   check_portable_build.sh --selftest   plants on scratch input
 #
 # CLASS: a speedbump for a consumer-facing property, not a trust surface. It reads text; it
-# cannot show that the build works on a Mac. The scripts it covers are the ones the build and
+# cannot show that the build works on a Mac. What it does NOT see: an empty array expanded
+# under `set -u` (an error before bash 4.4: write ${a[@]+"${a[@]}"}), negative substring
+# lengths and indices, printf '%(...)T', $'\u....', anything GNU-only in a utility's options,
+# and a build-path script that is not yet in BUILD_SCRIPTS below (add it there). The scripts it covers are the ones the build and
 # the people-facing tools run (BUILD_SCRIPTS below); the test ladder's lanes are Linux-only and
 # use bash 4 freely. This script is not on the build path (its own patterns and plants name the
 # constructs), though it is written for bash 3.2 and POSIX utilities too.
@@ -27,8 +30,10 @@ scripts/libc_prep.sh scripts/lean_probe.sh scripts/common.sh scripts/observation
 
 # stdin: one path per line. Prints each group of paths equal up to case; exit 1 iff any.
 case_collisions() {
-    awk '{ k = tolower($0); n[k]++; g[k] = g[k] "  " $0 }
-         END { bad = 0; for (k in n) if (n[k] > 1) { print "  differ only in case:" g[k]; bad = 1 } exit bad }'
+    # Every path AND every directory prefix of it is a name on disk: `Foo` beside `foo/x` collides too.
+    awk '{ n = split($0, part, "/"); p = ""
+           for (i = 1; i <= n; i++) { p = (i == 1 ? part[i] : p "/" part[i]); if (!(p in seen)) { seen[p] = 1; k = tolower(p); c[k]++; g[k] = g[k] "  " p } } }
+         END { bad = 0; for (k in c) if (c[k] > 1) { print "  differ only in case:" g[k]; bad = 1 } exit bad }'
 }
 
 # args: files. Prints file:line:text for each bash-4-only construct outside comments; exit 1 iff any.
@@ -38,7 +43,7 @@ bash4_constructs() {
         [[ -f "$f" ]] || { echo "  missing build script: $f"; rc=1; continue; }
         # drop whole-line comments, then look for the constructs
         hits=$(grep -n -v '^[[:space:]]*#' "$f" | grep -E \
-            '(^|[^A-Za-z_])(mapfile|readarray|coproc)([^A-Za-z_]|$)|declare[[:space:]]+-[A-Za-z]*[Ag]|local[[:space:]]+-[A-Za-z]*n[[:space:]]|\$\{[A-Za-z_][A-Za-z_0-9]*(\[[^]]*\])?(,,?|\^\^?)[^}]*\}|\|&|wait[[:space:]]+-n' \
+            '(^|[^A-Za-z_])(mapfile|readarray|coproc)([^A-Za-z_]|$)|(declare|local|typeset)[[:space:]]+-[A-Za-z]*[Agn]|\[\[[[:space:]]+-v[[:space:]]|&>>|;;?&|\$\{[A-Za-z_][A-Za-z_0-9]*(\[[^]]*\])?(,,?|\^\^?)[^}]*\}|\|&|wait[[:space:]]+-n' \
             || true)
         if [[ -n "$hits" ]]; then printf '%s\n' "$hits" | sed "s|^|  $f:|"; rc=1; fi
     done
@@ -47,8 +52,11 @@ bash4_constructs() {
 
 check() {
     local rc=0 out files=()
+    local names
     cd "$ROOT" || { echo "check_portable_build: FAIL — cannot cd to $ROOT"; return 1; }
-    if ! out=$(git ls-files | case_collisions); then
+    names=$(git ls-files) || { echo "check_portable_build: FAIL — git ls-files failed"; return 1; }
+    [[ -n "$names" ]] || { echo "check_portable_build: FAIL — no tracked files listed (vacuous)"; return 1; }
+    if ! out=$(printf '%s\n' "$names" | case_collisions); then
         echo "check_portable_build: FAIL — tracked files whose names differ only in case (a case-insensitive file system keeps one of each):"
         printf '%s\n' "$out"; rc=1
     fi
@@ -58,7 +66,7 @@ check() {
         echo "check_portable_build: FAIL — a build-path script uses a construct bash 3.2 (macOS /bin/bash) does not have:"
         printf '%s\n' "$out"; rc=1
     fi
-    [[ $rc -eq 0 ]] && echo "check_portable_build: OK ($(git ls-files | wc -l | tr -d ' ') tracked names distinct up to case; ${#files[@]} build-path scripts free of bash-4 constructs)"
+    [[ $rc -eq 0 ]] && echo "check_portable_build: OK ($(printf '%s\n' "$names" | wc -l | tr -d ' ') tracked paths and their directories distinct up to case; ${#files[@]} build-path scripts free of bash-4 constructs)"
     return $rc
 }
 
@@ -75,6 +83,7 @@ selftest() {
     out=$(printf 'a/x.c\na/y.c\nb/X.c\n' | case_collisions); plant "P1 distinct names" 0 "" $? "$out"
     out=$(printf 'a/x.c\na/X.c\na/y.c\n' | case_collisions); plant "P2 a pair differing in case" 1 "a/x.c  a/X.c" $? "$out"
     out=$(printf 'A/x.c\na/x.c\n' | case_collisions); plant "P3 directories differing in case" 1 "differ only in case" $? "$out"
+    out=$(printf 'Foo\nfoo/x.c\n' | case_collisions); plant "P3b a file beside a directory of the same name up to case" 1 "Foo  foo" $? "$out"
     # shellcheck disable=SC2016  # the plants are script TEXT; nothing in them is to expand here
     printf '#!/bin/bash\n# mapfile is named in this comment only\nwhile IFS= read -r l; do echo "$l"; done\necho "${x:-}" "${arr[@]+"${arr[@]}"}"\n' > "$S/clean.sh"
     out=$(bash4_constructs "$S/clean.sh"); plant "P4 a bash 3.2 script, the word in a comment" 0 "" $? "$out"
@@ -88,7 +97,11 @@ selftest() {
     printf '#!/bin/bash\nmake |& tee log\n' > "$S/pipe.sh"
     out=$(bash4_constructs "$S/pipe.sh"); plant "P8 the |& pipe" 1 "pipe.sh:2:" $? "$out"
     out=$(bash4_constructs "$S/absent.sh"); plant "P9 a listed script that does not exist" 1 "missing build script" $? "$out"
-    if [[ $rc -eq 0 ]]; then echo "check_portable_build: SELFTEST OK (9 plants with the declared verdict and message)"
+    printf '#!/bin/bash\nf() { local -A seen; typeset -n ref=x; }\n' > "$S/local.sh"
+    out=$(bash4_constructs "$S/local.sh"); plant "P10 local -A and a nameref" 1 "local.sh:2:" $? "$out"
+    printf '#!/bin/bash\n[[ -v x ]] && make &>> log\n' > "$S/misc.sh"
+    out=$(bash4_constructs "$S/misc.sh"); plant "P11 [[ -v ]] and &>>" 1 "misc.sh:2:" $? "$out"
+    if [[ $rc -eq 0 ]]; then echo "check_portable_build: SELFTEST OK (12 plants with the declared verdict and message)"
     else echo "check_portable_build: SELFTEST FAILED"; fi
     return $rc
 }

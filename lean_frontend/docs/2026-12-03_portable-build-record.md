@@ -57,7 +57,7 @@ cgroups or systemd; on macOS it runs the command uncapped and says so on every
 use, as its header documents.
 
 **A speedbump against recurrence**, `scripts/check_portable_build.sh`, in
-ladder row 1 with 9 plants: no bash-4 construct outside comments in the 13
+ladder row 1 with 12 plants: no bash-4 construct outside comments in the 13
 build-path scripts, and no two tracked names equal up to case. It reads text;
 it cannot show that the build works on a Mac.
 
@@ -65,17 +65,27 @@ it cannot show that the build works on a Mac.
 
 - **Build-path scripts:** clean at every severity.
 - **The fork's other shell scripts** (95 files that upstream does not have):
-  3 errors and 40 warnings before, 0 errors and 5 warnings after. None was a
+  3 errors and 40 warnings before, none after (see `scripts/common.sh`
+  below). None was a
   defect in what a gate checks: unquoted or oddly spelled expansions, dead
   variables (`GAP_FS`, `harness_rc`, two unused locals), assignments read by
   a sourcing script, redirections without a command. Each was fixed, or
   annotated at the line with the reason.
+- **`scripts/common.sh` needs no change.** Linted by itself it shows 5
+  warnings (`RED`, `GREEN`, `YELLOW`, `NC`, `CAPPED_TEST` "unused"). It is a
+  library: 44 scripts source it and read those variables. Linted through
+  its callers, which is how a sourced file is meant to be checked and what
+  `.shellcheckrc` sets up, it has no finding. The user asked for a
+  principled fix over a suppression [USER 2026-12-03]; this is it, and no
+  directive or re-pin is involved. The lint command, from the repository
+  root, over the fork's own scripts (0 errors, 0 warnings):
+
+  ```bash
+  for f in $(git ls-files 'scripts/*.sh' 'tools/*.sh' scripts/capped 'tests/**/*.sh'); do
+      git cat-file -e "upstream/master:$f" 2>/dev/null || echo "$f"
+  done | grep -v '^scripts/common.sh$' | xargs shellcheck -S warning
+  ```
 - **Left as they are:**
-  - 5 warnings in `scripts/common.sh` (`RED`, `GREEN`, `YELLOW`, `NC`,
-    `CAPPED_TEST` "unused"): false positives, the variables are read by the
-    scripts that source the file. The file is content-pinned by the
-    fork-drift gate, and a comment-only change would mean a deliberate
-    re-pin.
   - About 90 notes (style level) in ladder scripts, mostly "use a parameter
     expansion instead of sed" (SC2001), "A && B || C" (SC2015), `$` inside
     `$(( ))` (SC2004), single-quoted text that looks like an expansion
@@ -85,6 +95,27 @@ it cannot show that the build works on a Mac.
     upstream without need.
 - `.shellcheckrc` makes shellcheck follow `source` statements from the
   script's own directory.
+
+## 3b. The pre-merge review
+
+An independent review of the first commit [AGENT reviewer, 2026-12-03] found
+one blocking defect and seven lesser points; all are dispositioned in the
+second commit's message.
+
+- **Blocking, and the author's oversight:** `Makefile` and the three
+  `tools/check_*.sh` are content-pinned in `scripts/fork_drift_manifest.txt`
+  and were changed without a re-pin, so ladder row 1 failed on the first
+  commit (a full run was in progress and was stopped as void). They are
+  re-pinned with a dated NOTE, single-row edits; the gate and its 31 plants
+  pass. The author had checked that `scripts/common.sh` was pinned and not
+  whether the files it was editing were.
+- A manifest whose last line had no newline lost that entry in the new read
+  loop (fail-closed, with a misleading message): fixed.
+- The README claimed GNU make 3.81; upstream's Makefile uses grouped targets
+  (GNU make 4.3). The README now says what is and is not verified.
+- `check_portable_build.sh`: more constructs matched, a file beside a
+  directory of the same name up to case, no vacuous pass, its limits stated
+  (12 plants).
 
 ## 4. Evidence, and its limits
 
@@ -111,6 +142,15 @@ it cannot show that the build works on a Mac.
 
 - The four renamed test files are not read by any consumer.
 - No opam file changes; the Lem revision in the Lake manifests is unchanged.
-- `tools/check_handwritten_sync.sh` behaves as before on bash 4 and later.
+- `tools/check_handwritten_sync.sh` reads the same entry list as before on
+  bash 4 and later (checked by the reviewer for the real manifest, CRLF,
+  trailing whitespace, comments, blank lines and, after the fix above, a
+  last line without a newline).
+- GNU make: the customer's macOS build passed with the system `make`; its
+  version was not recorded, and the grouped-target rules of upstream's
+  Makefile under a GNU make older than 4.3 are not verified here.
+- On macOS `scripts/run_c.sh` shows `scripts/capped`'s "running UNCAPPED"
+  warning in each engine's stderr block; the verdict compares stdout and
+  exit status only.
 
 [AGENT 2026-12-03] wrote this record.

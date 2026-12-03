@@ -65,8 +65,8 @@ attributed text per class (both engines, byte-identical): `Formatted.convert: re
 not implemented (C17 7.21.6.1#8: …) … the fork parses the conversion and refuses rather than decides
 (upstream-tray report 68, 2026-11-07)`. A format the parser cannot parse at all stays `Invalid_format`. The
 implementation of the seven conversions is queued (`lean_frontend/TODO.md`), not done: a refusal is the honest
-interim. Witness: `scripts/check_printf_refusals.sh` (the `e_double`, `E_double`, `g_double`, `G_double`,
-`a_double`, `A_double`, `F_double`, `Lf_ldouble`, `Le_ldouble`, `le_double`, `e_flags_width`, `sn_float_e` rows).
+interim. Witness: `scripts/check_printf_refusals.sh` (the `e_double`, `upper_e_double`, `g_double`, `upper_g_double`,
+`a_double`, `upper_a_double`, `upper_f_double`, `Lf_ldouble`, `Le_ldouble`, `le_double`, `e_flags_width`, `sn_float_e` rows).
 
 ## Classification
 
