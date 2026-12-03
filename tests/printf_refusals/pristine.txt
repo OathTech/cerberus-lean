@@ -1,8 +1,8 @@
 # pristine c3ff8c53f (deps/cerberus-upstream, its own runtime), libc mode but for the nolibc_ rows; a crash as CRASH:<first stderr line>; 2026-11-07
-A_double	Undefined {ub: "Invalid_format[[%A]
-E_double	Undefined {ub: "Invalid_format[[%E]
-F_double	Undefined {ub: "Invalid_format[[%F]
-G_double	Undefined {ub: "Invalid_format[[%G]
+upper_a_double	Undefined {ub: "Invalid_format[[%A]
+upper_e_double	Undefined {ub: "Invalid_format[[%E]
+upper_f_double	Undefined {ub: "Invalid_format[[%F]
+upper_g_double	Undefined {ub: "Invalid_format[[%G]
 Ld_strict	Undefined {ub: "Invalid_format[[%Ld]
 Le_ldouble	Undefined {ub: "Invalid_format[[%Le]
 Lf_ldouble	Undefined {ub: "Invalid_format[[%Lf]

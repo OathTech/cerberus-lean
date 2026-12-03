@@ -73,7 +73,6 @@ ONLY="${CERB_SE_ONLY:-}"
 NAME=check_stdio_exit
 # the declared fork-pinned rows (their pins differ from gcc's line; the reasons are in each program's header)
 FORK_PINNED="status_return_300 status_return_minus_one status_return_256_handler impl_Exit_after_buffered impl_quick_exit_after_buffered impl_abort_after_buffered"
-GAP_FS="gap_fopen_unclosed"
 GAP_LEAN_TEXT='"REFUSAL","fs","open"'
 # the plant subset: moved rows + unmoved rows + the gap control + a nolibc control
 PLANT_MOVED="flush_fputs_no_newline flush_puts_twice atexit_on_return order_fputs_then_printf status_return_300"

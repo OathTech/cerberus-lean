@@ -436,7 +436,7 @@ plant "S10 [meta] lem-pin line missing" nonzero "no [meta] lem-pin= line" C 0 "$
 # S11/S12: same manifested names, but fresh supply's handwritten bytes move.
 # The positive control uses a copied tree; only that owned copy is mutated.
 mkdir "$PLANTDIR/content"
-while read -r mode digest path; do
+while read -r mode _digest path; do
     [[ -n "$path" && "$mode" != 000000 ]] || continue
     mkdir -p "$PLANTDIR/content/$(dirname "$path")"
     cp -pP "$ROOT/$path" "$PLANTDIR/content/$path" || exit 1

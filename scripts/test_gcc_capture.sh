@@ -17,9 +17,14 @@ GCC_BIN=$(command -v "${GCC_BIN:-gcc}") \
     || { echo "GCC capture: FAIL — gcc not found (GCC_BIN='${GCC_BIN:-}', else gcc on the path)" >&2; exit 1; }   # the lanes' one rule (test_gcc_oracle.sh)
 [[ "$GCC_BIN" == /* ]] || GCC_BIN="$PWD/$GCC_BIN"
 GCC_STD=-std=gnu17
+# Read by gcc_run, the function extracted from test_gcc_oracle.sh and sourced above.
+# shellcheck disable=SC2034
 GCC_COMPILE_TIMEOUT=30
+# shellcheck disable=SC2034
 GCC_RUN_TIMEOUT=5
+# shellcheck disable=SC2034
 GCC_RUN_SERIAL=0
+# shellcheck disable=SC2034
 file_num=1
 gcc_run "$PROJECT_ROOT/tests/immaculate/nolibc/zd-d5-device-range-load.c" "$WORK/probe" "$GCC_STD" -O0 -w
 [[ "$G_STATUS" == ok && "$G_EXIT" == 139 ]] || { echo "GCC capture: stable SIGSEGV rejected: $G_STATUS/$G_EXIT" >&2; exit 1; }
@@ -65,6 +70,7 @@ int main(void) {
   return WIFSIGNALED(status) && WTERMSIG(status) == SIGKILL ? 0 : 84;
 }
 C
+# shellcheck disable=SC2034  # read by gcc_run
 file_num=4
 saved_cap=("${CAPPED_TEST[@]}")
 CAPPED_TEST=(env CERB_MEM_MAX=128M "$CAPPED_BIN")

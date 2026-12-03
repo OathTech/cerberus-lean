@@ -15,6 +15,8 @@
 #   scripts/bootstrap.sh oracles    the pristine upstream generated tree (fork-drift gate) and
 #                                   the independent upstream oracle (rows B10, B12)
 #   scripts/bootstrap.sh all        switch, sources, build, oracles, then scripts/preflight.sh
+#                                   (off Linux: switch and build, then the build-tier preflight;
+#                                   the ladder and its prerequisites are Linux-only)
 #   scripts/bootstrap.sh worktree NAME [BASE] [--no-build]
 #                                   a new branch NAME (from BASE, default HEAD) in worktrees/NAME,
 #                                   sharing this checkout's switch and LemLib source, then built
@@ -97,8 +99,8 @@ do_sources() {
         run git config remote.upstream.tagOpt --no-tags   # this repository's config only
     fi
     # --no-tags: upstream's tags do not belong in this fork's tag namespace.
-    git rev-parse --verify -q upstream/master > /dev/null && note "upstream/master present" \
-        || run git fetch --no-tags upstream master:refs/remotes/upstream/master
+    if git rev-parse --verify -q upstream/master > /dev/null; then note "upstream/master present"
+    else run git fetch --no-tags upstream master:refs/remotes/upstream/master; fi
     git cat-file -e "$(merge_base)^{commit}" 2>/dev/null || die "the pinned merge-base $(merge_base) is not in this clone"
     say "External corpora into deps/ (pins: scripts/external_pins.txt)"
     local name commit url dir
@@ -217,7 +219,13 @@ case "$cmd" in
     sources)  do_sources ;;
     build)    do_build ;;
     oracles)  do_oracles ;;
-    all)      do_switch; do_sources; do_build; do_oracles
+    all)      if [[ "$(uname -s)" != Linux ]]; then
+                  # The test ladder is Linux-only (cgroup v2, setarch, GNU time); its corpora and
+                  # oracles are not provisioned elsewhere. Both engines and scripts/run_c.sh are.
+                  do_switch; do_build
+                  say "Preflight (build tier: the test ladder runs on Linux only)"; scripts/preflight.sh --tier build; exit $?
+              fi
+              do_switch; do_sources; do_build; do_oracles
               say "Preflight"; CERB_UPSTREAM_TREE="${CERB_UPSTREAM_TREE:-$ROOT/.validation-foundations/fork-drift-upstream/ocaml_frontend/generated}" scripts/preflight.sh; exit $? ;;
     worktree) shift; do_worktree "$@" ;;
     -h|--help|help) usage; exit 0 ;;

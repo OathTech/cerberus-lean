@@ -1,8 +1,8 @@
 # gcc 13.3.0 (`gcc -std=c11 -w -O0`, the streams captured separately, OCaml String.escaped), 2026-11-07; a line longer than 4096 bytes (a UB program padding by an indeterminate `*` width) is stored CAPPED as `GCC-CAPPED[payload <bytes> bytes, sha256 <hex>, first 96 bytes]: <prefix>` - never a VALUE pin (the row is a UB or REFUSAL row), the digest identifies gcc's line
-A_double	Defined {value: "Specified(0)", stdout: "[0X1P+0]\n", stderr: "", blocked: "false"}
-E_double	Defined {value: "Specified(0)", stdout: "[3.500000E+00]\n", stderr: "", blocked: "false"}
-F_double	Defined {value: "Specified(0)", stdout: "[3.500000]\n", stderr: "", blocked: "false"}
-G_double	Defined {value: "Specified(0)", stdout: "[1.234E-05]\n", stderr: "", blocked: "false"}
+upper_a_double	Defined {value: "Specified(0)", stdout: "[0X1P+0]\n", stderr: "", blocked: "false"}
+upper_e_double	Defined {value: "Specified(0)", stdout: "[3.500000E+00]\n", stderr: "", blocked: "false"}
+upper_f_double	Defined {value: "Specified(0)", stdout: "[3.500000]\n", stderr: "", blocked: "false"}
+upper_g_double	Defined {value: "Specified(0)", stdout: "[1.234E-05]\n", stderr: "", blocked: "false"}
 Ld_strict	Defined {value: "Specified(0)", stdout: "[5]\n", stderr: "", blocked: "false"}
 Le_ldouble	Defined {value: "Specified(0)", stdout: "[2.500000e+00]\n", stderr: "", blocked: "false"}
 Lf_ldouble	Defined {value: "Specified(0)", stdout: "[2.500000]\n", stderr: "", blocked: "false"}

@@ -91,9 +91,22 @@ still lacks, and `scripts/run_c.sh file.c` runs one C program through both
 engines and prints what each says (`--libc` to link the C library). The
 manual recipe below is what those scripts execute.
 
-Measured platform: Linux x86_64; other platforms are unverified.
-Prerequisites: Git, Bash, GNU make/coreutils/findutils/diffutils, GNU time
-(default `/usr/bin/time`), a C toolchain, opam 2, Python 3, and elan with Lean 4.35.0 installed (the committed `lean-toolchain`). The
+Measured platform: Linux x86_64. **macOS and other non-GNU systems:** the
+build recipe, `scripts/bootstrap.sh switch|build|all`, `scripts/preflight.sh
+--tier build` and `scripts/run_c.sh` use only what a stock macOS provides
+beside the prerequisites below (bash 3.2, the BSD `sed`/`awk`/`grep`/`find`,
+`shasum`, no GNU coreutils, no `timeout`); see
+[docs/2026-12-03_portable-build-record.md](docs/2026-12-03_portable-build-record.md)
+for what was audited and what has and has not been run on a Mac. The test
+ladder (`scripts/LADDER.md`) is Linux-only: it needs cgroup v2, `setarch` and
+GNU `time`. Without cgroups `scripts/capped` runs commands uncapped and says
+so on every use.
+Prerequisites for the build: Git, bash (3.2 or later), GNU make (3.81 or
+later), the POSIX text and file utilities of any flavour (`sed`, `awk`,
+`grep`, `find`, `sort`, `xargs`, `cmp`, `diff`), `sha256sum` or `shasum`, a C
+toolchain, opam 2, Python 3, and elan with Lean 4.35.0 installed (the committed `lean-toolchain`).
+The test ladder needs, beyond these: GNU `time` (`/usr/bin/time -v`),
+`timeout`, `setarch`, `gcc`, and Linux cgroup v2. The
 measured OCaml toolchain is 5.4.0 with opam 2.1.5 and Dune 3.23.1; the
 package files constrain Dune to `>= 3.21.0 & < 3.24.0`. Use the fork of Lem
 at the **same revision as Lake's LemLib**; upstream `opam install lem` does

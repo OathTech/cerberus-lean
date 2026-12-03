@@ -190,7 +190,7 @@ text_from() {  # <head> <output>: the refusal text from its head to the end of i
 }
 
 witness() {  # <label> <c-file>: refused on BOTH engines with one text; the kind word from the file name (w_s_* struct, w_u_* union)
-    local label="$1" c="$2" j="$W/$2.json" omsg= lmsg= kind=union want
+    local label="$1" c="$2" j="$W/$2.json" omsg="" lmsg="" kind=union want
     [[ "$c" == w_s_* ]] && kind=struct
     want="$HEAD$(expected_text "$kind")"
     n=$((n + 1))

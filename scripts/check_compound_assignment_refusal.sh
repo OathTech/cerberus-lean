@@ -194,7 +194,7 @@ text_from() {  # <head> <output>: the refusal text from its head to the end of i
 }
 
 witness() {  # <label> <c-file>: refused on BOTH engines with one text, the location from WITNESS_LOCS
-    local label="$1" c="$2" j="$W/$2.json" omsg= lmsg= loc want
+    local label="$1" c="$2" j="$W/$2.json" omsg="" lmsg="" loc want
     loc=$(loc_of "$c")
     [[ -n "$loc" ]] || { fail "$label: no pinned location for $c (WITNESS_LOCS)"; return; }
     want="$c:$loc:: $HEAD$TAIL"

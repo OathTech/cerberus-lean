@@ -10,6 +10,8 @@
 #
 #   scripts/preflight.sh               everything Tier A + Tier B needs
 #   scripts/preflight.sh --tier fast   Tier A only (leaves out the independent oracle)
+#   scripts/preflight.sh --tier build  only what building both engines and scripts/run_c.sh
+#                                      need (any platform; the ladder itself is Linux-only)
 #
 # It reads and reports; it never builds, downloads, installs or changes a prerequisite, and it
 # creates no file (git may refresh a corpus checkout's index while its status is read). It is NOT a gate and proves nothing about the semantics: a clean
@@ -26,7 +28,8 @@ while [[ $# -gt 0 ]]; do
         *) echo "preflight: unknown argument '$1' (see --help)" >&2; exit 2 ;;
     esac
 done
-[[ "$TIER" == fast || "$TIER" == full ]] || { echo "preflight: --tier must be fast or full" >&2; exit 2; }
+[[ "$TIER" == build || "$TIER" == fast || "$TIER" == full ]] || { echo "preflight: --tier must be build, fast or full" >&2; exit 2; }
+ladder() { [[ "$TIER" != build ]]; }
 
 missing=0; warned=0
 ok()   { printf '  ok       %s\n' "$1"; }
@@ -56,19 +59,30 @@ find_dep_nearest_deps() {  # <env override value> <name under deps/>
 }
 
 echo "preflight: $ROOT at $(git rev-parse --short HEAD 2>/dev/null || echo '?') (tier: $TIER)"
+if ladder && [[ "$(uname -s)" != Linux ]]; then
+    warn "the test ladder runs on Linux only (cgroup v2, setarch, GNU time): on $(uname -s) use --tier build"
+fi
 
 section "Tools"
-for t in git python3 opam make timeout setarch; do
-    command -v "$t" > /dev/null 2>&1 && ok "$t" || miss "$t not on the path" "install $t"
+for t in git python3 opam make cc; do
+    if command -v "$t" > /dev/null 2>&1; then ok "$t"; else miss "$t not on the path" "install $t"; fi
 done
-[[ -x /usr/bin/time ]] && ok "/usr/bin/time (GNU time)" || miss "/usr/bin/time" "install GNU time"
-if command -v setarch > /dev/null 2>&1; then
-    setarch -R true 2>/dev/null && ok "setarch -R permitted (the gcc lanes disable address randomization)" \
-        || miss "setarch -R is not permitted here" "run where the personality syscall is allowed"
+if command -v sha256sum > /dev/null 2>&1 || command -v shasum > /dev/null 2>&1; then ok "sha256sum or shasum"
+else miss "neither sha256sum nor shasum on the path" "install one (coreutils, or perl's shasum)"; fi
+if ladder; then
+    for t in timeout setarch; do
+        if command -v "$t" > /dev/null 2>&1; then ok "$t"; else miss "$t not on the path" "install $t"; fi
+    done
+    # GNU time specifically: the lanes parse the fields of `time -v`.
+    if /usr/bin/time -v true > /dev/null 2>&1; then ok "/usr/bin/time -v (GNU time)"; else miss "/usr/bin/time -v (GNU time)" "install GNU time"; fi
+    if command -v setarch > /dev/null 2>&1; then
+        if setarch -R true 2>/dev/null; then ok "setarch -R permitted (the gcc lanes disable address randomization)"
+        else miss "setarch -R is not permitted here" "run where the personality syscall is allowed"; fi
+    fi
+    gcc_bin=$(command -v "${GCC_BIN:-gcc}" 2>/dev/null || true)
+    if [[ -n "$gcc_bin" ]]; then ok "gcc: $gcc_bin ($("$gcc_bin" -dumpfullversion 2>/dev/null || echo '?'))"
+    else miss "gcc (GCC_BIN='${GCC_BIN:-}', else gcc on the path)" "install gcc"; fi
 fi
-gcc_bin=$(command -v "${GCC_BIN:-gcc}" 2>/dev/null || true)
-if [[ -n "$gcc_bin" ]]; then ok "gcc: $gcc_bin ($("$gcc_bin" -dumpfullversion 2>/dev/null || echo '?'))"
-else miss "gcc (GCC_BIN='${GCC_BIN:-}', else gcc on the path)" "install gcc"; fi
 want_lean=$(sed 's/.*://' lean_frontend/lean-toolchain 2>/dev/null)
 if command -v lake > /dev/null 2>&1 && command -v elan > /dev/null 2>&1; then
     # `elan toolchain list`, not `elan which`: the latter may install a missing toolchain.
@@ -82,8 +96,8 @@ lem_pin=$(sed -n 's/^lem-pin=//p' scripts/fork_drift_manifest.txt | head -1)
 if [[ -d _opam ]]; then
     ok "local switch ./_opam"
     for t in dune ocamlfind menhir; do
-        in_switch sh -c "command -v $t" > /dev/null 2>&1 && ok "$t in the switch" \
-            || miss "$t is not in the switch" "scripts/bootstrap.sh switch"
+        if in_switch sh -c "command -v $t" > /dev/null 2>&1; then ok "$t in the switch"
+        else miss "$t is not in the switch" "scripts/bootstrap.sh switch"; fi
     done
     lem_v=$(in_switch lem -v 2>/dev/null | head -1)
     lem_hex=$(sed -n 's/.*-g\([0-9a-f]\{7,40\}\)$/\1/p' <<<"$lem_v")
@@ -94,6 +108,7 @@ else
     miss "no local opam switch at ./_opam" "scripts/bootstrap.sh switch"
 fi
 
+if ladder; then
 section "Containment (scripts/release.py runs each lane in its own cgroup)"
 cg=$(sed -n 's/^0:://p' /proc/self/cgroup 2>/dev/null)
 if [[ -z "$cg" || "$cg" == / ]]; then
@@ -111,8 +126,8 @@ section "Upstream references (fork-drift gate, row A1)"
 mb=$(sed -n 's/^merge-base=//p' scripts/fork_drift_manifest.txt | head -1)
 if git rev-parse --verify -q upstream/master > /dev/null; then
     live=$(git merge-base upstream/master HEAD 2>/dev/null)
-    [[ "$live" == "$mb" ]] && ok "upstream/master present; merge-base ${mb:0:12} as pinned" \
-        || miss "merge-base with upstream/master is ${live:0:12}, the manifest pins ${mb:0:12}" "see scripts/check_fork_drift.sh (a deliberate refresh, not a setup step)"
+    if [[ "$live" == "$mb" ]]; then ok "upstream/master present; merge-base ${mb:0:12} as pinned"
+    else miss "merge-base with upstream/master is ${live:0:12}, the manifest pins ${mb:0:12}" "see scripts/check_fork_drift.sh (a deliberate refresh, not a setup step)"; fi
 else
     miss "no upstream/master ref" "scripts/bootstrap.sh sources   (needs the network)"
 fi
@@ -128,22 +143,23 @@ else
 fi
 if [[ "$TIER" == full ]]; then
     out=$(PYTHONDONTWRITEBYTECODE=1 python3 scripts/ensure_independent_oracle.py --no-build 2>&1 | tail -1)
-    [[ "$out" == *"VALID standing build"* ]] && ok "independent upstream oracle (rows B10, B12)" \
-        || miss "independent upstream oracle: ${out:-not standing}" "scripts/bootstrap.sh oracles"
+    if [[ "$out" == *"VALID standing build"* ]]; then ok "independent upstream oracle (rows B10, B12)"
+    else miss "independent upstream oracle: ${out:-not standing}" "scripts/bootstrap.sh oracles"; fi
 fi
 
 section "External corpora (pinned in scripts/external_pins.txt)"
 corpus() {  # <pin name> <rows> <dir or empty> <bootstrap hint>
     if [[ -z "$3" || ! -d "$3" ]]; then miss "$1 corpus not found (rows $2)" "$4"; return; fi
-    local out; out=$(scripts/check_external_pin.sh "$1" "$3" 2>&1)
-    if [[ $? -eq 0 ]]; then ok "$1 at its pin: $3 (rows $2)"; else miss "$1 (rows $2): ${out#check_external_pin: FAIL — }" "$4"; fi
+    local out
+    if out=$(scripts/check_external_pin.sh "$1" "$3" 2>&1); then ok "$1 at its pin: $3 (rows $2)"; else miss "$1 (rows $2): ${out#check_external_pin: FAIL — }" "$4"; fi
 }
 corpus cn "A11, B10" "$(find_dep "${CN_CORPUS_DIR:-}" cn/tests/cn)" "scripts/bootstrap.sh sources   (needs the network)"
 corpus libxml2 "A10, B1, B12" "$(find_dep "${LIBXML2_DIR:-}" libxml2)" "scripts/bootstrap.sh sources   (needs the network)"
 corpus pkvm "A14" "$(find_dep_nearest_deps "${PKVM_CASE_STUDY:-}" CN-pKVM-buddy-allocator-case-study)" "scripts/bootstrap.sh sources   (needs the network)"
+fi
 
 section "Build state"
-have() { [[ -e "$1" ]] && ok "$2" || miss "$2 ($1)" "$3"; }
+have() { if [[ -e "$1" ]]; then ok "$2"; else miss "$2 ($1)" "$3"; fi; }
 if tools/check_lem_sync.sh --check > /dev/null 2>&1; then ok "generated OCaml tree in sync with the .lem sources"
 else miss "generated OCaml tree missing or stale" "scripts/bootstrap.sh build"; fi
 if tools/check_lem_sync.sh --check-lean > /dev/null 2>&1; then ok "generated Lean tree in sync with the .lem sources"
@@ -166,11 +182,17 @@ for v in TIMEOUT_SECS CERB_TEST_MEM_MAX CERB_TEST_FUEL GCC_RUN_TIMEOUT GCC_BIN S
 done
 if [[ ${#set_vars[@]} -eq 0 ]]; then ok "no variable that changes lane outcomes is set"
 else warn "set in this shell and read by the lanes (a run for landing evidence should state or unset them): ${set_vars[*]}"; fi
-[[ -n "${CERB_MEM_MAX:-}" ]] && ok "CERB_MEM_MAX=$CERB_MEM_MAX" || warn "CERB_MEM_MAX is not set: scripts/capped defaults to 64G per capped command"
+if [[ -n "${CERB_MEM_MAX:-}" ]]; then ok "CERB_MEM_MAX=$CERB_MEM_MAX"
+else warn "CERB_MEM_MAX is not set: scripts/capped defaults to 64G per capped command"; fi
 
 echo
 if [[ $missing -eq 0 ]]; then
-    echo "preflight: READY for tier $TIER ($warned warning(s)). Next: opam exec --switch=. -- ./scripts/ci_lean.sh$([[ $TIER == fast ]] && echo ' --mode fast')"
+    case "$TIER" in
+        build) next="scripts/run_c.sh tests/minimal/001-return-literal.c" ;;
+        fast)  next="opam exec --switch=. -- ./scripts/ci_lean.sh --mode fast" ;;
+        *)     next="opam exec --switch=. -- ./scripts/ci_lean.sh" ;;
+    esac
+    echo "preflight: READY for tier $TIER ($warned warning(s)). Next: $next"
     exit 0
 fi
 echo "preflight: NOT READY — $missing prerequisite(s) missing, $warned warning(s). scripts/bootstrap.sh --help lists the setup steps."

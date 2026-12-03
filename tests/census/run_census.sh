@@ -270,7 +270,6 @@ run_unit() {
             fi
         fi
     done
-    local tag
     if [[ -n "$fe_fail" ]]; then
         stop="oracle-fe($fe_sub):$(basename "$fe_fail")"; cause="$fe_msg"
         if [[ "$fe_msg" == "[TIMEOUT]"* || "$fe_msg" == "[KILL]"* || "$fe_msg" == "[HANG]"* ]]; then outcome="resource-limit"

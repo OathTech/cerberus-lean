@@ -365,7 +365,7 @@ lean-prelude-src: $(LEM_SRC_LEAN)
     -outdir $(LEAN_SRC_DIR) -cerberus_pp -lean \
     $(LEM_SRC_LEAN) 2> lean_frontend/lem.log || (>&2 cat lean_frontend/lem.log; exit 1)
 	@# Workaround: Lem generates bogus `import Operators` from `open SEU.Operators` in core_run.lem
-	$(Q)sed -i'' -e '/^import Operators$$/d' $(LEAN_SRC_DIR)/Core_run.lean
+	$(Q)$(SEDI) -e '/^import Operators$$/d' $(LEAN_SRC_DIR)/Core_run.lean
 	@echo "[COPY] $(words $(LEAN_HANDWRITTEN)) hand-written Lean files ($(LEAN_HANDWRITTEN_MANIFEST)) into [$(LEAN_SRC_DIR)]"
 	$(Q)cp $(addprefix lean_frontend/,$(LEAN_HANDWRITTEN)) $(LEAN_SRC_DIR)/
 	$(Q)tools/check_handwritten_sync.sh
@@ -383,7 +383,7 @@ LEAN_NATIVE = md5
 .PHONY: lean-native-obj
 lean-native-obj:
 	@echo "[LEANC] compiling lean_frontend/native objects"
-	$(Q)cd lean_frontend && SYSROOT=$$(lake env printenv LEAN_SYSROOT) && \
+	$(Q)cd lean_frontend && SYSROOT=$$(lake env sh -c 'printf %s "$$LEAN_SYSROOT"') && \
 	  for f in $(LEAN_NATIVE); do \
 	    "$$SYSROOT/bin/leanc" -c -O2 native/$$f.c -o native/$$f.o || exit 1; \
 	  done && rm -f .lake/build/bin/*

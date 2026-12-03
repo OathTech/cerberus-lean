@@ -9,7 +9,7 @@ set -u
 D=$1; OUT=$2; G=${3:-*.c}
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../../.." && pwd)"
 D="$(cd "$D" && pwd)"
-cd "$ROOT"
+cd "$ROOT" || exit 1
 : > "$OUT"
 for f in "$D"/$G; do
   b=$(basename "$f"); exe="$D/${b%.c}.gcc"

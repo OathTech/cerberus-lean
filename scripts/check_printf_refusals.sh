@@ -114,7 +114,7 @@ load_table() {  # <file> <array-name>
     [[ -f "$f" ]] || return 0
     while IFS=$'\t' read -r name rest; do
         [[ -n "$name" && "$name" != \#* ]] || continue
-        printf -v "$a[$name]" '%s' "$rest"
+        printf -v "${a}[$name]" '%s' "$rest"
     done < "$f"
 }
 
@@ -235,12 +235,14 @@ classify_value_pin() {  # <name> <pin>: the pin must be gcc's line or the row mu
 }
 export_json() {  # <name>: the Cabs JSON for the Lean engine (the mode's flag for the cpp invocation)
     local name="$1" c="$CASES/$1.c" j="$WD/$1.json"
+    # shellcheck disable=SC2046  # mode_args prints zero or more whole option words; splitting is the interface
     if ! "$ORACLE" --runtime="$PREFIX" $(mode_args "$name") --cabs-json "$c" > "$j" 2> "$j.err" || [[ ! -s "$j" ]]; then
         fail "$name: oracle --cabs-json failed: $(head -c 300 "$j.err")"; return 1
     fi
 }
 run_oracle() {  # <name>: stdout to $WD/<name>.oout, stderr to .oerr; echoes rc
     local name="$1" c="$CASES/$1.c"
+    # shellcheck disable=SC2046  # as above
     "$ORACLE" --runtime="$PREFIX" $(mode_args "$name") --exec --batch "$c" > "$WD/$name.oout" 2> "$WD/$name.oerr"; echo $?
 }
 run_lean() {  # <name>: stdout to $WD/<name>.lout, stderr to .lerr; echoes rc

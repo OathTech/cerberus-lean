@@ -68,9 +68,9 @@ if [[ $# -eq 0 ]]; then
     fixtures=$(ls -1 "$fixtures_dir" 2>/dev/null)
 elif [[ "$1" == *"*"* ]]; then
     # Glob pattern
-    fixtures=$(ls -1 "$fixtures_dir" 2>/dev/null | grep -E "^${1//\*/.*}$")
+    fixtures=$(for d in "$fixtures_dir"/*; do d="${d##*/}"; [[ "$d" =~ ^${1//\*/.*}$ ]] && echo "$d"; done)
 else
-    fixtures="$@"
+    fixtures="$*"
 fi
 
 pass=0

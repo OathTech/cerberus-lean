@@ -168,6 +168,7 @@ WRITE_BASELINE=""
 CHECK_BASELINE=""
 TIMEOUT_SECS="${TIMEOUT_SECS:-30}"
 
+# shellcheck disable=SC2034  # -v/--verbose is accepted; nothing reads VERBOSE today
 while [[ $# -gt 0 ]]; do
     case $1 in
         -h|--help) usage ;;

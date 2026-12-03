@@ -34,9 +34,14 @@ speclab_pair() { # <source.c> <label> [nolibc|libc] [exhaustive|first]
         || fail "model prediction needs one Lean outcome; see $directory"
     [[ "$ORACLE_OBSERVATION" == UB:* ]] && ORACLE_VERDICT="Undefined $ORACLE_VERDICT"
     [[ "$LEAN_OBSERVATION" == UB:* ]] && LEAN_VERDICT="Undefined $LEAN_VERDICT"
+    # Results for the sourcing lane (the test_speclab_*.sh scripts read these four).
+    # shellcheck disable=SC2034
     ORACLE_BATCH_LINE=$(cat "$directory/oracle.stdout")
+    # shellcheck disable=SC2034
     LEAN_BATCH_LINE=$(cat "$directory/lean.stdout")
+    # shellcheck disable=SC2034
     ORACLE_STATUS=$orc
+    # shellcheck disable=SC2034
     LEAN_STATUS=$lrc
     return 0
 }

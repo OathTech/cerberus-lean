@@ -175,7 +175,7 @@ for m in re.finditer(pat, text):
 
 # run_gate <generated dir>: the gate over the 11 exec modules of <dir>.
 run_gate() {
-  local gen="$1" stripped findings=0 m f hits line allowed a
+  local gen="$1" findings=0 m f hits line allowed a
   for m in "${EXEC_MODULES[@]}"; do
     f="$gen/$m.lean"
     # missing module = finding, not skip (fail-closed; arc-3 audit note —

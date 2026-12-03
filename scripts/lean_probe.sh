@@ -32,8 +32,11 @@ FILE="${1:?usage: lean_probe.sh <file.lean> [extra lean args...]}"
 shift || true
 # NOTE: the setup file lives in the CWD, not /tmp — sandboxed
 # environments here are write-only on /tmp (readback fails).
-SETUP="$(mktemp ".lean_probe.XXXXXX.json")"
-trap 'rm -f "$SETUP"' EXIT
+# The X's end the template (BSD mktemp expands only a trailing run), so the .json name sits in
+# a private directory.
+SETUP_DIR="$(mktemp -d ".lean_probe.XXXXXX")" || { echo "lean_probe: mktemp failed" >&2; exit 1; }
+SETUP="$SETUP_DIR/setup.json"
+trap 'rm -rf "$SETUP_DIR"' EXIT
 # setup-file may emit build noise on stdout before the JSON; the JSON
 # is the last line. Build the deps first so the setup is complete.
 if ! lake setup-file "$FILE" 2>/dev/null | tail -1 > "$SETUP"; then
@@ -48,5 +51,5 @@ fi
 # setup JSON leaked into the package dir (second design review 2026-09-03).
 "$SCRIPT_DIR/capped" lean -DautoImplicit=false --setup "$SETUP" "$FILE" "$@"
 rc=$?
-rm -f "$SETUP"
+rm -rf "$SETUP_DIR"
 exit $rc

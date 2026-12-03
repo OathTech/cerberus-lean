@@ -90,7 +90,12 @@ MSG
 
 # Entries: lines starting with a letter (same rule as the Makefile's
 # `sed -n '/^[A-Za-z]/p'` — keep the two readers identical).
-mapfile -t entries < <(sed -n '/^[A-Za-z]/p' "$MANIFEST" | sed -e 's/\r$//' -e 's/[[:space:]]*$//' | grep .) || true
+# No `mapfile` (bash 4): macOS ships bash 3.2. The carriage return is spelled $'\r': BSD sed
+# reads a `\r` in a script as the letter r.
+entries=()
+while IFS= read -r entry; do
+  [[ -n "$entry" ]] && entries+=("$entry")
+done < <(sed -n '/^[A-Za-z]/p' "$MANIFEST" | sed -e $'s/\r$//' -e 's/[[:space:]]*$//')
 [[ ${#entries[@]} -gt 0 ]] || fail "copy-set manifest $MANIFEST_REL lists no files — an empty copy set is a FAIL, not a vacuous pass"
 
 drift=0

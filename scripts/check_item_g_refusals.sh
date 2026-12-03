@@ -217,7 +217,7 @@ text_from() {  # <head> <output>: the refusal text from its head to the end of i
 }
 
 witness() {  # <label> <c-file> <head> <tail>: refused on BOTH engines with one text
-    local label="$1" c="$2" head="$3" tail="$4" j="$W/$2.json" omsg= lmsg=
+    local label="$1" c="$2" head="$3" tail="$4" j="$W/$2.json" omsg="" lmsg=""
     n=$((n + 1))
     oracle_exec "$c"
     if [[ $ORC -eq 125 && "$OOUT" == *"uncaught exception"* && "$OOUT" == *"Failure(\"$head"* && "$OOUT" == *"$tail\")"* ]]; then

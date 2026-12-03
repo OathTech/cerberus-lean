@@ -91,8 +91,14 @@ LEAN_STAMP="$ROOT/driver_fresh.lean.sha256"
 # Hash a NUL-sorted, path-labeled file set (same shape as
 # tools/check_lem_sync.sh hash_set: relative paths => location-
 # independent, so content-identical worktrees agree).
+# SHA-256 with whichever tool the platform has: sha256sum (GNU coreutils, uutils, BusyBox) or
+# shasum -a 256 (macOS, the BSDs). Both print "<hash>  <path>", so a stamp recorded with one is
+# checked identically with the other.
+if command -v sha256sum > /dev/null 2>&1; then SHA256=(sha256sum)
+elif command -v shasum > /dev/null 2>&1; then SHA256=(shasum -a 256)
+else echo "check_driver_fresh: neither sha256sum nor shasum is on the path" >&2; exit 1; fi
 hash_files() {  # stdin: NUL-separated relative paths; cwd $ROOT
-  LC_ALL=C sort -z | xargs -0 sha256sum | sha256sum | cut -d' ' -f1
+  LC_ALL=C sort -z | xargs -0 "${SHA256[@]}" | "${SHA256[@]}" | cut -d' ' -f1
 }
 
 oracle_src_hash() {
@@ -115,7 +121,7 @@ lean_src_hash() {
       -print0 2>/dev/null; } | hash_files)
 }
 
-bin_hash() { sha256sum "$1" | cut -d' ' -f1; }
+bin_hash() { "${SHA256[@]}" "$1" | cut -d' ' -f1; }
 
 commit_id() {
   local c dirty=""

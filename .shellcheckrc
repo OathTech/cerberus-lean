@@ -1,0 +1,5 @@
+# shellcheck configuration for this repository's shell scripts.
+# Follow `source` statements relative to the script that contains them, so that sourced
+# helpers (scripts/common.sh, scripts/observations.sh, ...) are checked with their callers.
+source-path=SCRIPTDIR
+external-sources=true

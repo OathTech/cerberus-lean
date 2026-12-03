@@ -56,7 +56,8 @@ FAIL=0
 # f(args). Emits the wrapper path on stdout.
 render_wrapper() {  # <fixture.c> <fname> <args-csv|->  -> wrapper path
     local cfile="$1" fname="$2" argscsv="$3"
-    local wpath="$WORK_DIR/wrap_${fname}_$(echo "$argscsv" | tr ',-' '_m').c"
+    local wpath
+    wpath="$WORK_DIR/wrap_${fname}_$(echo "$argscsv" | tr ',-' '_m').c"
     local callargs=""
     [[ "$argscsv" != "-" ]] && callargs="$argscsv"
     printf '#define main cerb_fixture_main_\n#include "%s"\n#undef main\nint main(void) { return %s(%s); }\n' \

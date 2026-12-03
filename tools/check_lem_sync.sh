@@ -99,6 +99,13 @@ LEAN_STAMP="$ROOT/$LEAN_STAMP_REL"
 # independent, identical from the source tree and from dune's _build
 # escape). Fails loud on an empty set (a missing tree must never hash
 # as "empty and equal").
+# SHA-256 with whichever tool the platform has: sha256sum (GNU coreutils, uutils, BusyBox) or
+# shasum -a 256 (macOS, the BSDs). Both print "<hash>  <path>", so a stamp recorded with one is
+# checked identically with the other.
+if command -v sha256sum > /dev/null 2>&1; then SHA256=(sha256sum)
+elif command -v shasum > /dev/null 2>&1; then SHA256=(shasum -a 256)
+else echo "check_lem_sync: neither sha256sum nor shasum is on the path" >&2; exit 1; fi
+
 hash_set() {  # args: find args, relative to $ROOT
   local files
   files="$(cd "$ROOT" && find "$@" -type f -print0 2>/dev/null | LC_ALL=C sort -z | tr '\0' '\n')" || true
@@ -106,7 +113,7 @@ hash_set() {  # args: find args, relative to $ROOT
     echo "EMPTY"
     return 0
   fi
-  (cd "$ROOT" && printf '%s\n' "$files" | tr '\n' '\0' | xargs -0 sha256sum | sha256sum | cut -d' ' -f1)
+  (cd "$ROOT" && printf '%s\n' "$files" | tr '\n' '\0' | xargs -0 "${SHA256[@]}" | "${SHA256[@]}" | cut -d' ' -f1)
 }
 
 src_hash() { hash_set frontend/model frontend/concurrency -name '*.lem'; }
@@ -134,7 +141,7 @@ lean_gen_hash() {
     echo "EMPTY"
     return 0
   fi
-  (cd "$ROOT" && printf '%s' "$kept" | tr '\n' '\0' | xargs -0 sha256sum | sha256sum | cut -d' ' -f1)
+  (cd "$ROOT" && printf '%s' "$kept" | tr '\n' '\0' | xargs -0 "${SHA256[@]}" | "${SHA256[@]}" | cut -d' ' -f1)
 }
 
 fail() {

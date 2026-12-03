@@ -1,0 +1,116 @@
+# Record: the build on macOS and without GNU tools; shellcheck (2026-12-03)
+
+Branch `feature/portable-build`. A customer (refinedc-lean, which builds this
+repository as a Lake dependency) asked for the build to work on macOS and not
+to depend on GNU tools; the user asked for an audit and fix, with shellcheck
+as a lint and its other findings fixed too [USER 2026-12-03].
+
+## 1. What "the build" is here
+
+The scope was set from the customer's own account of what it runs
+(refinedc-lean, its rehearsal record of 2026-12-03 on macOS 27.2.1, Apple
+Silicon, `/bin/bash` 3.2.57, BSD `sed`, Apple clang as `cc`, a
+case-insensitive file system):
+
+```
+make prelude-src
+make lean-prelude-src
+dune build --root . backend/driver/main.exe cerberus-lib.install
+dune install --root . --prefix <root>/_build/local-install cerberus-lib
+dune build --root . cerberus.install
+```
+
+then Lake over `lean_frontend/`, and `native/md5.c`. To that this record adds
+the people-facing tools: `scripts/bootstrap.sh` (`switch`, `build`, `all`),
+`scripts/preflight.sh --tier build`, `scripts/run_c.sh`, and what they call
+(`scripts/capped`, `scripts/libc_prep.sh`, `scripts/check_external_pin.sh`,
+the three `tools/check_*.sh`).
+
+**Not in scope: the test ladder.** `scripts/LADDER.md` needs Linux cgroup v2,
+`setarch` and GNU `time`, and its lanes use bash 4. The customer confirmed it
+does not need the ladder on macOS. The ladder remains x86-64 Linux only.
+
+## 2. What was found and changed
+
+Reported by the customer on a real Mac:
+
+| Finding | Change |
+|---|---|
+| `make lean-prelude-src` failed: `tools/check_handwritten_sync.sh` (`#!/bin/bash`) uses `mapfile`, a bash-4 builtin. The only failure of the five commands; with that line replaced locally, all five succeeded and translation worked. | A `while read` loop. |
+| The same line's `sed -e 's/\r$//'`: BSD `sed` reads `\r` as the letter r (no effect observed there). | `$'s/\r$//'`. |
+| A fresh fetch is reported as modified: four pairs of tracked files differ only in case (`tests/printf_refusals/{A,E,F,G}_double.c` beside `{a,e,f,g}_double.c`). | The upper-case four are renamed `upper_{a,e,f,g}_double.c`, with their rows in `expected.txt`, `gcc.txt` and `pristine.txt`. |
+
+Found by the audit here (reading the build path for GNU-only tools and options
+and for bash-4 constructs; none of these was hit on the customer's Mac):
+
+| Finding | Change |
+|---|---|
+| `sha256sum` in `tools/check_lem_sync.sh` (run by dune on every build), `tools/check_driver_fresh.sh`, `scripts/libc_prep.sh`. Present on macOS 27 (`/sbin/sha256sum`), absent on older macOS and the BSDs. | `sha256sum`, else `shasum -a 256`; the two print the same format, so a stamp recorded with one verifies with the other (checked here). |
+| `Makefile`: `sed -i'' -e …` (BSD `sed` takes `-e` as the backup suffix and leaves a `*-e` file); `lake env printenv`. | `$(SEDI)`, which the Makefile already defines per flavour; `lake env sh -c 'printf …'`. |
+| `mktemp` templates with a suffix after the X's (three in `libc_prep.sh`, one in `lean_probe.sh`): BSD `mktemp` expands only a trailing run. | The X's end the template. |
+| `scripts/run_c.sh` needs `timeout`, which macOS lacks. | A python3 fallback with the same contract (the command's status, or 124). |
+| Empty arrays expanded under `set -u` (`run_c.sh`, `libc_prep.sh`): an error before bash 4.4. | `${a[@]+"${a[@]}"}`. |
+| `scripts/preflight.sh` and `bootstrap.sh all` assumed the ladder. | `--tier build`; off Linux `all` does `switch`, `build` and the build-tier preflight. |
+
+Unchanged on purpose: `scripts/capped` has no way to cap memory without
+cgroups or systemd; on macOS it runs the command uncapped and says so on every
+use, as its header documents.
+
+**A speedbump against recurrence**, `scripts/check_portable_build.sh`, in
+ladder row 1 with 9 plants: no bash-4 construct outside comments in the 13
+build-path scripts, and no two tracked names equal up to case. It reads text;
+it cannot show that the build works on a Mac.
+
+## 3. shellcheck (0.11.0)
+
+- **Build-path scripts:** clean at every severity.
+- **The fork's other shell scripts** (95 files that upstream does not have):
+  3 errors and 40 warnings before, 0 errors and 5 warnings after. None was a
+  defect in what a gate checks: unquoted or oddly spelled expansions, dead
+  variables (`GAP_FS`, `harness_rc`, two unused locals), assignments read by
+  a sourcing script, redirections without a command. Each was fixed, or
+  annotated at the line with the reason.
+- **Left as they are:**
+  - 5 warnings in `scripts/common.sh` (`RED`, `GREEN`, `YELLOW`, `NC`,
+    `CAPPED_TEST` "unused"): false positives, the variables are read by the
+    scripts that source the file. The file is content-pinned by the
+    fork-drift gate, and a comment-only change would mean a deliberate
+    re-pin.
+  - About 90 notes (style level) in ladder scripts, mostly "use a parameter
+    expansion instead of sed" (SC2001), "A && B || C" (SC2015), `$` inside
+    `$(( ))` (SC2004), single-quoted text that looks like an expansion
+    (SC2016). Rewriting them risks changing what a gate does for no
+    functional gain.
+  - 174 findings in upstream's own scripts: the fork does not diverge from
+    upstream without need.
+- `.shellcheckrc` makes shellcheck follow `source` statements from the
+  script's own directory.
+
+## 4. Evidence, and its limits
+
+- **On a real Mac** (the customer's rehearsal, their record, not run by this
+  branch): the five commands succeed with the `mapfile` line replaced, and
+  nothing else in the build tripped. This branch has NOT been run on a Mac.
+- **Here, with a restricted tool set** (a `PATH` holding BusyBox's `sed`,
+  `awk`, `grep`, `find`, `sort`, `xargs`, `mktemp`, `cmp`, `diff`, `cp`, `tar`
+  and the like, `shasum`, the compilers, git, opam, make, bash, python3, and
+  no `sha256sum`, `timeout`, `setarch`, `realpath`, `readlink`, `stat`, `seq`,
+  `printenv`): `scripts/bootstrap.sh build` exits 0; the build-tier preflight
+  reports READY; `run_c.sh` agrees on a plain and a libc program and reports
+  a non-terminating one as timed out (exit 124 from both engines) through the
+  python fallback; stamps recorded there verify with the ordinary tools.
+- **What that does not show.** BusyBox is not BSD, and the shell was bash 5.3:
+  no bash 3.2 was available. The bash-3.2 and BSD-specific changes rest on
+  the audit and on `check_portable_build.sh`'s patterns, not on execution.
+  The acceptance test is the customer's five commands, `scripts/bootstrap.sh
+  all` and `scripts/run_c.sh` on a Mac at this branch.
+- The full ladder on Linux, the pre-merge review and the landing are recorded
+  in the landing note, not here.
+
+## 5. For consumers
+
+- The four renamed test files are not read by any consumer.
+- No opam file changes; the Lem revision in the Lake manifests is unchanged.
+- `tools/check_handwritten_sync.sh` behaves as before on bash 4 and later.
+
+[AGENT 2026-12-03] wrote this record.

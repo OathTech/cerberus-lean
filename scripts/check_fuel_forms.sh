@@ -110,6 +110,7 @@ table_of_tree() {
   # every obligation carrier: the generated *_auxiliary modules AND every
   # *_lemMeasureProofs module (the hand-written seam obligations of
   # CerbMem_lemMeasureProofs are imported by nothing else)
+  # shellcheck disable=SC2011  # the names are generated module names ([A-Za-z0-9_]); ls's merged order is kept
   aux=$(cd "$LF" && ls generated/*_auxiliary.lean generated/*_lemMeasureProofs.lean | xargs -n1 basename | sed 's/\.lean$//')
   # FUELFORMS_EXCLUDE_MODULES (selftest only): drop a carrier so a decoy of a
   # REAL obligation can be compiled in its place (P11)

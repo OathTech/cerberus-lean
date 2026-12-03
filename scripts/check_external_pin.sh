@@ -65,10 +65,11 @@ selftest() {
     mkdir -p "$base" || fail "cannot create $base"
     S=$(mktemp -d "$base/external-pin-selftest.XXXXXXXXXX") || fail "mktemp failed"
     trap 'rm -rf "$S"' EXIT
-    git init -q "$S/repo" && printf 'int x;\n' > "$S/repo/a.c" && mkdir "$S/repo/sub" && printf 'y\n' > "$S/repo/sub/b.c" \
+    if ! { git init -q "$S/repo" && printf 'int x;\n' > "$S/repo/a.c" && mkdir "$S/repo/sub" && printf 'y\n' > "$S/repo/sub/b.c" \
         && git -C "$S/repo" add -A \
-        && git -C "$S/repo" -c user.name=selftest -c user.email=selftest@example.invalid commit -q -m one \
-        || fail "selftest: cannot build the scratch repository"
+        && git -C "$S/repo" -c user.name=selftest -c user.email=selftest@example.invalid commit -q -m one; }; then
+        fail "selftest: cannot build the scratch repository"
+    fi
     c=$(git -C "$S/repo" rev-parse HEAD)
     mkdir "$S/plain" && printf 'int x;\n' > "$S/plain/a.c"
     plant() {  # <label> <expected rc> <expected substring> <pins text> <name> <dir>

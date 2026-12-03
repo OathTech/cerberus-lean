@@ -41,6 +41,7 @@
 set -uo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 args=(--core)
+# shellcheck disable=SC2054  # --require-plants takes ONE value whose commas separate plant names
 for a in "$@"; do
     case "$a" in
         --selftest) args+=(--selftest --require-plants=pristine,lean-drops-carried,oracle-drops-carried,args-truncated,lean-fixed,refusal-truncated,parse-accepted) ;;
@@ -48,4 +49,4 @@ for a in "$@"; do
         *) echo "check_attribute_carriage: unknown argument $a" >&2; exit 2 ;;
     esac
 done
-exec python3 "$ROOT/scripts/discard_witness.py" "$ROOT/tests/attribute_carriage" ${args[@]}
+exec python3 "$ROOT/scripts/discard_witness.py" "$ROOT/tests/attribute_carriage" "${args[@]}"

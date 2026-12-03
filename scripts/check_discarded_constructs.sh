@@ -44,6 +44,7 @@ FORCED_HEADER="$ROOT/runtime/libc/include/builtins.h"
 FORCED_HEADER_LINES=14
 forced_header_ok() { [[ -f "$1" && "$(wc -l < "$1")" -eq "$FORCED_HEADER_LINES" ]]; }
 args=()
+# shellcheck disable=SC2054  # --require-plants takes ONE value whose commas separate plant names
 for a in "$@"; do
     case "$a" in
         --selftest) args+=(--selftest --require-plants=pristine,lean-fixed,refusal-truncated,parse-accepted)

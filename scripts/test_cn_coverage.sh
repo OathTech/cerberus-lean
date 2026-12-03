@@ -141,7 +141,7 @@ fi
 # ---------------------------------------------------------------------------
 declare -A ROW_CLASS ROW_EXTRAS
 declare -a ROW_ORDER=()
-while IFS='|' read -r rel cls extras note; do
+while IFS='|' read -r rel cls extras _note; do
     [[ -z "$rel" || "$rel" == \#* ]] && continue
     case "$cls" in
         DIRECT|DRIVEN|ELAB|LINKED) ;;

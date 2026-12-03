@@ -104,7 +104,7 @@ parse_fail=0
 OUTPUT_DIR=$(mktemp -d "$TMP_DIR/parse-test.XXXXXXXXXX")
 register_cleanup "$OUTPUT_DIR"
 ERROR_LOG="$OUTPUT_DIR/errors.log"
-> "$ERROR_LOG"
+: > "$ERROR_LOG"
 
 start_time=$(date +%s)
 

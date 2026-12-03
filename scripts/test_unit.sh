@@ -428,6 +428,19 @@ if ! "$(dirname "$PURITY_SH")/check_external_pin.sh" --selftest; then
     exit 1
 fi
 
+# Portable-build speedbump (2026-12-03): a consumer builds this repository on macOS (bash 3.2,
+# a case-insensitive file system). No bash-4 construct in the scripts the build runs, no two
+# tracked names differing only in case. Reads text; it does not show the build works on a Mac.
+PORTABLE_SH="$(dirname "$PURITY_SH")/check_portable_build.sh"
+if ! "$PORTABLE_SH" --selftest; then
+    echo "test_unit: portable-build check SELFTEST FAILED"
+    exit 1
+fi
+if ! "$PORTABLE_SH"; then
+    echo "test_unit: portable-build check FAILED"
+    exit 1
+fi
+
 # Fixture-freeze gate (2026-08-31 semantics-first split; the manifest is
 # scripts/fixture_corpus.sha256): the lean_frontend/corpus
 # differential-fixture set must match its pinned manifest exactly.

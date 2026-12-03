@@ -40,7 +40,7 @@ MAX=0
 SHARD=""
 while [[ $# -gt 0 ]]; do
     case $1 in
-        --write-baseline) MODE=write; shift ;;
+        --write-baseline) MODE="write"; shift ;;
         --check-baseline) MODE=check; shift ;;
         --max) MAX="$2"; shift 2 ;;
         --shard) SHARD="$2"; shift 2 ;;

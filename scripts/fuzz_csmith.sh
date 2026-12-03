@@ -80,7 +80,8 @@ for i in $(seq 1 "$NUM_TESTS"); do
         seed=$RANDOM$RANDOM
     fi
     if [[ -n "${CSMITH_FLAGS:-}" ]]; then
-        # shellcheck disable=SC2086 — word-splitting is the interface
+        # word-splitting is the interface of CSMITH_FLAGS
+        # shellcheck disable=SC2086
         csmith --seed "$seed" ${CSMITH_FLAGS} 2>/dev/null
     else
         csmith \
@@ -106,7 +107,7 @@ LOG="$OUTPUT_DIR/fuzz_log.txt"
 # test_exec.sh exits 1 on mismatches in default mode — that IS the signal
 # we harvest below, so don't die on it.
 "$SCRIPT_DIR/test_exec.sh" ${VERBOSE_FLAGS[@]+"${VERBOSE_FLAGS[@]}"} "$GEN_DIR" 2>&1 | tee "$LOG"
-harness_rc=${PIPESTATUS[0]}
+# (test_exec.sh's own status is not read: its log is harvested below)
 
 BUGS_SAVED=0
 TIMEOUTS_SAVED=0

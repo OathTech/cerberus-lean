@@ -34,7 +34,10 @@ LIBC_TUS=(ctype stdio stdlib string time utime unistd stat uio internal vfscanf 
 LIBC_VARIANTS=(libc libc_inner_arg_temps)
 
 die() { echo "libc_prep: ERROR: $*" >&2; exit 1; }
-sha_of() { sha256sum "$1" | awk '{print $1}'; }
+# sha256sum, or shasum -a 256 where the platform has only that (macOS); same output format.
+if command -v sha256sum > /dev/null 2>&1; then sha_of() { sha256sum "$1" | awk '{print $1}'; }
+elif command -v shasum > /dev/null 2>&1; then sha_of() { shasum -a 256 "$1" | awk '{print $1}'; }
+else echo "libc_prep: neither sha256sum nor shasum is on the path" >&2; exit 1; fi
 
 require_cerberus
 [[ -x "$CERBERUS_BIN" ]] || die "cerberus not built: $CERBERUS_BIN"
@@ -61,7 +64,7 @@ regen_dump() { # <variant> <out> [-d5]
     if [[ "${3:-}" == -d5 ]]; then debug=(-d5); errlog="$out.stderr"; register_cleanup "$errlog"; fi
     ( cd "$PROJECT_ROOT" && opam exec --switch="$PROJECT_ROOT" -- \
         "$CERBERUS_BIN" --runtime="$PROJECT_ROOT/_build/install/default" \
-        "${switches[@]}" --nolibc "${debug[@]}" --pp=core --pp_core_out="$out" \
+        ${switches[@]+"${switches[@]}"} --nolibc ${debug[@]+"${debug[@]}"} --pp=core --pp_core_out="$out" \
         "$PROJECT_ROOT/_build/default/runtime/libc/$variant.co" 2>> "$errlog" ) \
       || { [[ "$errlog" != /dev/stderr ]] && tail -20 "$errlog" >&2; die "$variant dump regeneration failed (cerberus rc=$?)"; }
     [[ -s "$out" ]] || die "$variant dump regeneration produced an empty file"
@@ -91,7 +94,7 @@ for variant in "${LIBC_VARIANTS[@]}"; do
     [[ "$pinned_sha" =~ ^[0-9a-f]{64}$ ]] || die "malformed content-hash pin: $pin_hash"
     [[ "$(sha_of "$pin")" == "$pinned_sha" ]] \
         || die "$variant.core does not match its content-hash pin; the pin pair is inconsistent"
-    regen="$(mktemp "$TMP_DIR/${variant}_regen.XXXXXXXXXX.core")" || die "mktemp failed"
+    regen="$(mktemp "$TMP_DIR/${variant}_regen.core.XXXXXXXXXX")" || die "mktemp failed"
     register_cleanup "$regen"
     regen_dump "$variant" "$regen"
     if [[ "$(sha_of "$regen")" != "$pinned_sha" ]]; then
@@ -108,13 +111,13 @@ for variant in "${LIBC_VARIANTS[@]}"; do
         # The bare-name census speedbump (Q4): the -d5 dump of the same object, scoped to
         # the procs the pinned text transports, against the reviewed register.
         [[ -f "$CENSUS_REGISTER" ]] || die "census register missing: $CENSUS_REGISTER"
-        d5="$(mktemp "$TMP_DIR/${variant}_d5.XXXXXXXXXX.core")" || die "mktemp failed"
+        d5="$(mktemp "$TMP_DIR/${variant}_d5.core.XXXXXXXXXX")" || die "mktemp failed"
         register_cleanup "$d5"
         regen_dump "$variant" "$d5" -d5
         python3 -I "$CENSUS_PY" "$variant" "$d5" "$pin" "$CENSUS_REGISTER" \
             || die "$variant: bare-name census differs from the reviewed register (review tests/libc/bare_name_census.tsv; a new shared bare name inside a transported proc is the shape the name join cannot distinguish)"
         if [[ "$MODE" == --selftest ]]; then
-            plant_reg="$(mktemp "$TMP_DIR/census_plant.XXXXXXXXXX.tsv")" || die "mktemp failed"
+            plant_reg="$(mktemp "$TMP_DIR/census_plant.tsv.XXXXXXXXXX")" || die "mktemp failed"
             register_cleanup "$plant_reg"
             for plant in deleted phantom count; do
                 case "$plant" in

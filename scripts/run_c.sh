@@ -76,7 +76,19 @@ mkdir -p "$ROOT/.tmp" || die "cannot create $ROOT/.tmp"
 W=$(mktemp -d "$ROOT/.tmp/run_c.XXXXXXXX") || die "mktemp failed"
 trap 'rm -rf "$W"' EXIT
 export CERB_MEM_MAX="${CERB_MEM_MAX:-8G}" NO_COLOR=1 TERM=dumb   # plain diagnostics, as the lanes set
-oracle() { "$ROOT/scripts/capped" timeout "${TIMEOUT}s" opam exec --switch="$ROOT" -- "$ORACLE" --runtime="$RUNTIME" "$@"; }
+# timeout(1) is not on every platform (macOS has none). python3, a prerequisite already, gives
+# the same contract: the command's own status, or 124 when the limit passes.
+if command -v timeout > /dev/null 2>&1; then
+    LIMIT=(timeout "${TIMEOUT}s")
+else
+    LIMIT=(python3 -c 'import subprocess, sys
+try:
+    rc = subprocess.run(sys.argv[2:], timeout=int(sys.argv[1])).returncode
+except subprocess.TimeoutExpired:
+    sys.exit(124)
+sys.exit(rc if rc >= 0 else 128 - rc)' "$TIMEOUT")
+fi
+oracle() { "$ROOT/scripts/capped" "${LIMIT[@]}" opam exec --switch="$ROOT" -- "$ORACLE" --runtime="$RUNTIME" "$@"; }
 PROFILE_ARG=(); [[ -z "$PROFILE" ]] || PROFILE_ARG=("--impl-profile=$PROFILE")
 MODE_ARG=(--nolibc); LEAN_LIBC=()
 if [[ $LIBC -eq 1 ]]; then
@@ -104,7 +116,7 @@ show() {  # <title> <stdout file> <stderr file> <exit status>
 }
 
 echo "run_c: $FILE  [$([[ $LIBC -eq 1 ]] && echo libc || echo nolibc), exhaustive${PROFILE:+, profile $PROFILE}]"
-oracle "${MODE_ARG[@]}" "${PROFILE_ARG[@]}" --exec --batch --mode=exhaustive "$FILE" > "$W/oracle.out" 2> "$W/oracle.err"; orc=$?
+oracle ${MODE_ARG[@]+"${MODE_ARG[@]}"} ${PROFILE_ARG[@]+"${PROFILE_ARG[@]}"} --exec --batch --mode=exhaustive "$FILE" > "$W/oracle.out" 2> "$W/oracle.err"; orc=$?
 show "OCaml oracle" "$W/oracle.out" "$W/oracle.err" "$orc"
 
 oracle --cabs-json "$FILE" > "$W/prog.json" 2> "$W/json.err"; jrc=$?
@@ -113,8 +125,8 @@ if [[ $jrc -ne 0 || ! -s "$W/prog.json" ]]; then
     sed 's/^/   | /' "$W/json.err" | head -20
     echo "run_c: NO COMPARISON (the program did not get past the C front end)"; exit 1
 fi
-CERB_INSTALL_PREFIX="$RUNTIME" LEAN_ABORT_ON_PANIC=1 "$ROOT/scripts/capped" timeout "${TIMEOUT}s" \
-    "$LEAN" --batch "${PROFILE_ARG[@]}" "${LEAN_LIBC[@]}" "$W/prog.json" > "$W/lean.out" 2> "$W/lean.err"; lrc=$?
+CERB_INSTALL_PREFIX="$RUNTIME" LEAN_ABORT_ON_PANIC=1 "$ROOT/scripts/capped" "${LIMIT[@]}" \
+    "$LEAN" --batch ${PROFILE_ARG[@]+"${PROFILE_ARG[@]}"} ${LEAN_LIBC[@]+"${LEAN_LIBC[@]}"} "$W/prog.json" > "$W/lean.out" 2> "$W/lean.err"; lrc=$?
 show "Lean port" "$W/lean.out" "$W/lean.err" "$lrc"
 
 echo
