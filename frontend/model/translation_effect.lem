@@ -182,7 +182,10 @@ let with_fresh_supply f =
 (* stable-names (opt-in, elab_config.stable_names). A statement's fresh
    numbers start at a base derived from its source position and phase,
    (desugaring 0, elaboration 1, loop labels 2, case labels 3):
-     stable_base + ((line * 2^14 + col) * 4 + phase) * 2^16 + i.
+     stable_base + ((line * 2^14 + col) * 4 + phase) * 2^16 + i,
+   where line carries the file's 9-bit tag above its 16 bits
+   (CerbLocation.stablePos): statements at one line and column of two
+   files of the unit (a file and one it includes) get different keys.
    Its children get their own bases, and the parent's count resumes where
    it was, so deleting a statement leaves every other number unchanged.
    A statement at its parent's position (desugared for loops, macros)
@@ -199,7 +202,7 @@ val stable_key: nat -> Loc.t -> maybe nat
 let stable_key phase loc =
   match Loc.stable_pos loc with
     | Just (line, col) ->
-        if line < 1048576 && col < 16384 then
+        if line < 33554432 && col < 16384 then
           Just (stable_base + (((line * 16384 + col) * 4 + phase) * 65536))
         else Nothing
     | Nothing -> Nothing
