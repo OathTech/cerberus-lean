@@ -57,7 +57,7 @@ cgroups or systemd; on macOS it runs the command uncapped and says so on every
 use, as its header documents.
 
 **A speedbump against recurrence**, `scripts/check_portable_build.sh`, in
-ladder row 1 with 12 plants: no bash-4 construct outside comments in the 13
+ladder row 1 with 21 plants: no bash-4 construct outside comments in the 13
 build-path scripts, and no two tracked names equal up to case. It reads text;
 it cannot show that the build works on a Mac.
 
@@ -73,7 +73,8 @@ it cannot show that the build works on a Mac.
   annotated at the line with the reason.
 - **`scripts/common.sh` needs no change.** Linted by itself it shows 5
   warnings (`RED`, `GREEN`, `YELLOW`, `NC`, `CAPPED_TEST` "unused"). It is a
-  library: 44 scripts source it and read those variables. Linted through
+  library: 48 files under `scripts/`, `tools/` and `tests/` source it and read
+  those variables. Linted through
   its callers, which is how a sourced file is meant to be checked and what
   `.shellcheckrc` sets up, it has no finding. The user asked for a
   principled fix over a suppression [USER 2026-12-03]; this is it, and no
@@ -114,8 +115,19 @@ second commit's message.
 - The README claimed GNU make 3.81; upstream's Makefile uses grouped targets
   (GNU make 4.3). The README now says what is and is not verified.
 - `check_portable_build.sh`: more constructs matched, a file beside a
-  directory of the same name up to case, no vacuous pass, its limits stated
-  (12 plants).
+  directory of the same name up to case, no vacuous pass, its limits stated.
+
+A second independent review, of the second commit alone [AGENT reviewer,
+2026-12-04], found nothing blocking. It verified the manifest re-pin (exactly
+four rows, each hash and mode, no other pinned file on the branch missed) and
+ran the old and new manifest readers side by side on eleven inputs with
+identical results. Its points, dispositioned in the third commit: the README
+stated the customer's make version as fact (it was not recorded); the
+manifest NOTE credited the first review with a hunk added after it and left
+three details out; the new plants each tested two constructs at once, and
+one pattern had none and could match ordinary text. The check now has one
+construct per plant and a negative control (21 plants). The lint command
+above covers 96 files since this branch adds one.
 
 ## 4. Evidence, and its limits
 

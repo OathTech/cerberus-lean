@@ -102,9 +102,10 @@ ladder (`scripts/LADDER.md`) is Linux-only: it needs cgroup v2, `setarch` and
 GNU `time`. Without cgroups `scripts/capped` runs commands uncapped and says
 so on every use.
 Prerequisites for the build: Git, bash (3.2 or later), GNU make (upstream's
-Makefile uses grouped targets, a GNU make 4.3 feature; an older GNU make, such
-as macOS's 3.81, reads those rules as ordinary multi-target rules, which is
-how the customer's macOS build ran, and is not verified here), the POSIX text and file utilities of any flavour (`sed`, `awk`,
+Makefile uses grouped targets, a GNU make 4.3 feature; the customer's macOS
+build passed with that system's `make`, whose version was not recorded and is
+presumably the stock 3.81; how an older GNU make reads those rules is not
+verified here), the POSIX text and file utilities of any flavour (`sed`, `awk`,
 `grep`, `find`, `sort`, `xargs`, `cmp`, `diff`), `sha256sum` or `shasum`, a C
 toolchain, opam 2, Python 3, and elan with Lean 4.35.0 installed (the committed `lean-toolchain`).
 The test ladder needs, beyond these: GNU `time` (`/usr/bin/time -v`),

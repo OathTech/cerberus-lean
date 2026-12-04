@@ -261,13 +261,18 @@
 # only (finding 8: the VIP driver, a copy of this file, refuses it; one test on Impl_mem.name replaces the CHERI-only one).
 # Single-row edit, no --refresh; no generated file moved.
 # NOTE 2026-12-03 (portable build, branch feature/portable-build; record
-# lean_frontend/docs/2026-12-03_portable-build-record.md; [AGENT 2026-12-03], each hunk read by the independent pre-merge
-# review of 4bcd42ac6, which found these four rows un-re-pinned): the build path made usable on macOS and without GNU tools.
+# lean_frontend/docs/2026-12-03_portable-build-record.md; [AGENT 2026-12-03]): the build path made usable on macOS and
+# without GNU tools. The first commit of the branch (4bcd42ac6) changed these four files without re-pinning them; its
+# independent pre-merge review found that and read the hunks then present. The second commit added one hunk (the
+# `|| [[ -n "$entry" ]]` below) and these pins; the independent re-review of 917f738e3 read every hunk and checked each hash.
 # Makefile: the in-place edit of Core_run.lean uses $(SEDI) (BSD sed took `-e` as a backup suffix); LEAN_SYSROOT read with
 # `lake env sh -c` in place of printenv. tools/check_handwritten_sync.sh: the manifest read with a `while read` loop in place
-# of bash 4's mapfile, the carriage return spelled for BSD sed. tools/check_lem_sync.sh, tools/check_driver_fresh.sh:
-# sha256sum, else shasum -a 256 (same output format; the pipeline is otherwise the same, so existing stamps verify).
-# No oracle semantics, no generated file and no [files] row moved. Single-row edits, no --refresh: [source-content]
+# of bash 4's mapfile (the loop's own non-empty test replaces the old `| grep .` and `|| true`; `|| [[ -n "$entry" ]]` keeps a
+# last line that has no newline, as mapfile did), the carriage return spelled for BSD sed. tools/check_lem_sync.sh,
+# tools/check_driver_fresh.sh: sha256sum, else shasum -a 256 (same output format; the pipeline is otherwise the same, so
+# existing stamps verify), and exit 1 with a message when neither tool is on the path.
+# No oracle semantics, no generated file and no row of the files section moved. Single-row edits, no --refresh, of the
+# source-content section:
 # Makefile 2332dc13... -> e0c89b08...;
 # tools/check_driver_fresh.sh 50ad2019... -> c5a9b4bb...;
 # tools/check_handwritten_sync.sh 98b24dd3... -> feba7abe...;

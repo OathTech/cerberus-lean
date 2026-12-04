@@ -18,7 +18,9 @@
 # cannot show that the build works on a Mac. What it does NOT see: an empty array expanded
 # under `set -u` (an error before bash 4.4: write ${a[@]+"${a[@]}"}), negative substring
 # lengths and indices, printf '%(...)T', $'\u....', anything GNU-only in a utility's options,
-# and a build-path script that is not yet in BUILD_SCRIPTS below (add it there). The scripts it covers are the ones the build and
+# a `-v` variable test written in a form other than `[[ -v x ]]`, `[[ ! -v x ]]`, `&& -v x`,
+# `|| -v x`, `[ -v x ]` or `test -v x`, a `;&` or `;;&` case terminator that is not the last
+# thing on its line, and a build-path script that is not yet in BUILD_SCRIPTS below (add it there). The scripts it covers are the ones the build and
 # the people-facing tools run (BUILD_SCRIPTS below); the test ladder's lanes are Linux-only and
 # use bash 4 freely. This script is not on the build path (its own patterns and plants name the
 # constructs), though it is written for bash 3.2 and POSIX utilities too.
@@ -43,7 +45,7 @@ bash4_constructs() {
         [[ -f "$f" ]] || { echo "  missing build script: $f"; rc=1; continue; }
         # drop whole-line comments, then look for the constructs
         hits=$(grep -n -v '^[[:space:]]*#' "$f" | grep -E \
-            '(^|[^A-Za-z_])(mapfile|readarray|coproc)([^A-Za-z_]|$)|(declare|local|typeset)[[:space:]]+-[A-Za-z]*[Agn]|\[\[[[:space:]]+-v[[:space:]]|&>>|;;?&|\$\{[A-Za-z_][A-Za-z_0-9]*(\[[^]]*\])?(,,?|\^\^?)[^}]*\}|\|&|wait[[:space:]]+-n' \
+            '(^|[^A-Za-z_])(mapfile|readarray|coproc)([^A-Za-z_]|$)|(declare|local|typeset)[[:space:]]+-[A-Za-z]*[Agn]|(\[\[|(^|[[:space:];])\[|(^|[[:space:];])test|&&|\|\|)[[:space:]]+(![[:space:]]+)?-v[[:space:]]+[A-Za-z_]|&>>|(^|[[:space:]]);;?&[[:space:]]*$|\$\{[A-Za-z_][A-Za-z_0-9]*(\[[^]]*\])?(,,?|\^\^?)[^}]*\}|\|&|wait[[:space:]]+-n' \
             || true)
         if [[ -n "$hits" ]]; then printf '%s\n' "$hits" | sed "s|^|  $f:|"; rc=1; fi
     done
@@ -97,11 +99,26 @@ selftest() {
     printf '#!/bin/bash\nmake |& tee log\n' > "$S/pipe.sh"
     out=$(bash4_constructs "$S/pipe.sh"); plant "P8 the |& pipe" 1 "pipe.sh:2:" $? "$out"
     out=$(bash4_constructs "$S/absent.sh"); plant "P9 a listed script that does not exist" 1 "missing build script" $? "$out"
-    printf '#!/bin/bash\nf() { local -A seen; typeset -n ref=x; }\n' > "$S/local.sh"
-    out=$(bash4_constructs "$S/local.sh"); plant "P10 local -A and a nameref" 1 "local.sh:2:" $? "$out"
-    printf '#!/bin/bash\n[[ -v x ]] && make &>> log\n' > "$S/misc.sh"
-    out=$(bash4_constructs "$S/misc.sh"); plant "P11 [[ -v ]] and &>>" 1 "misc.sh:2:" $? "$out"
-    if [[ $rc -eq 0 ]]; then echo "check_portable_build: SELFTEST OK (12 plants with the declared verdict and message)"
+    # One construct per plant, so that losing one alternative of the pattern turns one plant red.
+    one() {  # <label> <expected rc> <file stem> <one line of script text>
+        printf '#!/bin/bash\n%s\n' "$4" > "$S/$3.sh"
+        out=$(bash4_constructs "$S/$3.sh"); local got=$?
+        if [[ $2 -eq 1 ]]; then plant "$1" 1 "$3.sh:2:" "$got" "$out"; else plant "$1" 0 "" "$got" "$out"; fi
+    }
+    one "P10 local -A" 1 p10 'f() { local -A seen; }'
+    one "P11 a nameref (typeset -n)" 1 p11 'f() { typeset -n ref=x; }'
+    one "P12 declare -g" 1 p12 'f() { declare -g total=0; }'
+    one "P13 [[ -v x ]]" 1 p13 '[[ -v x ]] && echo set'
+    one "P14 [[ ! -v x ]]" 1 p14 'if [[ ! -v x ]]; then echo unset; fi'
+    # shellcheck disable=SC2016  # script TEXT
+    one "P15 -v after && inside [[ ]]" 1 p15 '[[ -n $a && -v x ]] && echo both'
+    one "P16 [ -v x ] and test -v x" 1 p16 'if [ -v x ] || test -v y; then echo; fi'
+    one "P17 the &>> redirection" 1 p17 'make &>> log'
+    one "P18 the ;& case terminator" 1 p18 '  a) echo a ;&'
+    one "P19 the ;;& case terminator" 1 p19 '  a) echo a ;;&'
+    # shellcheck disable=SC2016  # script TEXT
+    one "P20 legitimate bash 3.2 text that resembles the constructs" 0 p20 'local -a xs; local -r k=1; typeset -x E=1; grep -v x f; [[ -n "$(grep -v y f)" ]]; echo "&lt;&gt;"; sed "s/a/&;&/" f; cmd 2>&1 & case $x in a) : ;; esac'
+    if [[ $rc -eq 0 ]]; then echo "check_portable_build: SELFTEST OK (21 plants with the declared verdict and message)"
     else echo "check_portable_build: SELFTEST FAILED"; fi
     return $rc
 }
