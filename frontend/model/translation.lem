@@ -3361,8 +3361,9 @@ type collect_switch_content_state = <|
     (* the objects visible at the current point of "collection analysis" *)
   found_default: maybe (list (Symbol.sym * Ctype.ctype));
     (* [Just] when a default has been found, holding the objects visible at the default statement *)
-  found_cases: list (case_selector * list (Symbol.sym * Ctype.ctype));
-    (* the cases found so far along with the objects visible at each case label *)
+  found_cases: list (case_selector * Loc.t * list (Symbol.sym * Ctype.ctype));
+    (* the cases found so far along with their statements' locations (stable-names)
+       and the objects visible at each case label *)
 |>
 
 val collect_switch_content_aux:
@@ -3370,7 +3371,7 @@ val collect_switch_content_aux:
 let rec collect_switch_content_aux stmt =
   let register_case case_select =
     St.update (fun s ->
-      <| s with found_cases= (case_select, s.visible_switch_syms) :: s.found_cases |>
+      <| s with found_cases= (case_select, stmt.A.loc, s.visible_switch_syms) :: s.found_cases |>
     ) in
   let register_default =
     St.update (fun s -> <| s with found_default= Just s.visible_switch_syms |>) in
@@ -3448,6 +3449,8 @@ type erase_loop_control_state = <|
      counter); on Lean it is seeded from the elaboration supply at the
      erase_loop_control call and returned to it. *)
   elc_supply: nat;
+  (* stable-names: a loop's labels keyed by its position *)
+  elc_stable: bool;
 |>
 
 val elc_fresh_int: St.stateM nat erase_loop_control_state
@@ -3468,11 +3471,17 @@ let rec erase_loop_control_aux stmt =
          hands its final supply back to the outer state (the original
          code discarded the inner state entirely — the label fields are
          still discarded, only the supply flows back). *)
-      let (nc, st_c) = elc_fresh_int st in
-      let (nb, st_b) = elc_fresh_int st_c in
+      let ((nc, nb), st_b) =
+        match (if st.elc_stable then E.stable_key 2 loc else Nothing) with
+          | Just key -> ((key, key + 1), st)
+          | Nothing ->
+              let (nc, st_c) = elc_fresh_int st in
+              let (nb, st_b) = elc_fresh_int st_c in
+              ((nc, nb), st_b)
+        end in
       let continue_sym = Symbol.set_symbol_description (Symbol.fresh_given_int (Symbol.digest ()) nc) (Symbol.SD_Id ("continue_" ^ show nc)) in
       let break_sym    = Symbol.set_symbol_description (Symbol.fresh_given_int (Symbol.digest ()) nb) (Symbol.SD_Id ("break_" ^ show nb)) in
-      let (ret, st')   = mf <| elc_continue= Just continue_sym; elc_break= Just break_sym; elc_supply= st_b.elc_supply |> in
+      let (ret, st')   = mf <| elc_continue= Just continue_sym; elc_break= Just break_sym; elc_supply= st_b.elc_supply; elc_stable= st.elc_stable |> in
       ((continue_sym, break_sym, ret), <| st_b with elc_supply= st'.elc_supply |>) in
   A.mk_statement_full loc stmt.A.desug_info stmt.A.attrs <$> match stmt.A.node with
     | A.AilSskip ->
@@ -3555,13 +3564,15 @@ let rec erase_loop_control_aux stmt =
    contiguous block — contiguity only, per charter section 3.4 b'). *)
 val erase_loop_control: A.statement GenTypes.genTypeCategory -> E.elabM (A.statement GenTypes.genTypeCategory)
 let erase_loop_control stmt =
+  E.elab_bind E.read_config (fun conf ->
   E.with_fresh_supply (fun sup ->
     let (stmt', elc_st) = State.runStateM (erase_loop_control_aux stmt) <|
       elc_continue= Nothing;
       elc_break= Nothing;
       elc_supply= sup;
+      elc_stable= conf.E.stable_names;
     |> in
-    (stmt', elc_st.elc_supply))
+    (stmt', elc_st.elc_supply)))
 
 
 type collect_visibles_state = <|
@@ -3849,6 +3860,8 @@ let rec translate_stmt stdlib tagDefs f env stmt : E.elabM (C.expr unit) =
     translate_stmt stdlib tagDefs f <| env with case_labs=   case_labs;
                                                 default_lab= default_lab |>
   in
+  (* stable-names: the statement's fresh symbols from its own range *)
+  E.with_stable_scope loc (
   (Caux.add_loc loc -| Caux.add_stmt -| Caux.add_attrs stmt.A.attrs) <$>
   match stmt.A.node with
     | A.AilSskip ->
@@ -3942,10 +3955,17 @@ let rec translate_stmt stdlib tagDefs f env stmt : E.elabM (C.expr unit) =
           List.map (fun (sym, ident_loc, (_, _, ty)) ->
             Caux.pkill (Loc.with_cursor_from loc ident_loc) (C.Static ty) (Caux.mk_sym_pe sym)
           ) decls_with_loc in
+        (* stable-names: the block's chain starts with a skip of its own, so
+           the block's annotations (add_loc, add_stmt below), which land on
+           the chain's outermost node, are on a node no statement deletion
+           removes; otherwise deleting a block's first statement moves them
+           onto the next statement's link (and into its labels'
+           continuations) *)
+        let stable_head = if conf.E.stable_names then [Caux.mk_skip_e] else [] in
         E.return (
           (* NOTE: we sequence (left-to-right) the creates and kills of the block-scoped objects *)
           Caux.mk_sseqs (lit_pats_core_creates ++ pats_core_creates ++ cheri_const_intrinsic) begin
-            Caux.mk_unit_sseq (core_ss ++ core_kills ++ pat_core_kills)
+            Caux.mk_unit_sseq (stable_head ++ core_ss ++ core_kills ++ pat_core_kills)
               Caux.mk_skip_e
           end
         )
@@ -4173,8 +4193,8 @@ let rec translate_stmt stdlib tagDefs f env stmt : E.elabM (C.expr unit) =
         (* C1 m1: upstream's List.map of ambient case_ mints (cabe81c3b) becomes a
            threaded monadic build (contiguous mints at the same chain position,
            list order kept — OCaml's List.map applies left to right) *)
-        E.mapM (fun (case_selector, case_visibles) ->
-          E.fresh_elab_pretty_with_id (fun x -> "case_" ^ show x) >>= fun case_lab ->
+        E.mapM (fun (case_selector, case_loc, case_visibles) ->
+          E.fresh_elab_case_label case_loc >>= fun case_lab ->
           E.return (case_selector, case_lab, case_visibles)
         ) switch_content.found_cases >>= fun case_infos ->
         let case_labs =
@@ -4425,7 +4445,7 @@ let rec translate_stmt stdlib tagDefs f env stmt : E.elabM (C.expr unit) =
           end
         end
 
-  end
+  end)
 
 
 val translate_tag_definitions:
@@ -4802,7 +4822,8 @@ let translate sup (ailnames, stdlib_fun_map) conf impl prog =
      C.funinfo= funinfo;
      C.loop_attributes= (snd prog).A.loop_attributes;
      C.visible_objects_env= st.E.visible_objects_types_markers_env;
-  |>, st.E.fresh_supply)
+  |>, (* stable-names: the run's supply above every keyed number *)
+      if conf.E.stable_names then max st.E.fresh_supply E.stable_top else st.E.fresh_supply)
 
 
 (* Lean-only translation totality: the structural workers use their input size.

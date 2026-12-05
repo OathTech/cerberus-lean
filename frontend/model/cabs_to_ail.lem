@@ -4359,6 +4359,8 @@ and desugar_statement_aux ctx (CabsStatement loc attrs stmt_) =
         | _ -> Nothing
       end
   |> in
+  (* stable-names: the statement's fresh symbols from its own range *)
+  E.with_stable_scope loc (
   mk_statement_full loc desug_info attrs <$>
     match stmt_ with
       | CabsSlabel ident s ->
@@ -4801,7 +4803,7 @@ and desugar_statement_aux ctx (CabsStatement loc attrs stmt_) =
       | CabsSmarker s ->
           E.record_marker () >>= fun id ->
           AilSmarker id <$> self s
-    end
+    end)
 
 val desugar_statement: cabs_statement -> E.desugM (statement unit)
 let desugar_statement stmt =
