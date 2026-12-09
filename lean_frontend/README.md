@@ -97,15 +97,17 @@ build recipe, `scripts/bootstrap.sh switch|build|all`, `scripts/preflight.sh
 beside the prerequisites below (bash 3.2, the BSD `sed`/`awk`/`grep`/`find`,
 `shasum`, no GNU coreutils, no `timeout`); see
 [docs/2026-12-03_portable-build-record.md](docs/2026-12-03_portable-build-record.md)
-for what was audited and what has and has not been run on a Mac. The test
+for what was audited, and
+[docs/2026-12-04_portable-build-landing-record.md](docs/2026-12-04_portable-build-landing-record.md)
+§5 for what has and has not been run on a Mac. The test
 ladder (`scripts/LADDER.md`) is Linux-only: it needs cgroup v2, `setarch` and
 GNU `time`. Without cgroups `scripts/capped` runs commands uncapped and says
 so on every use.
 Prerequisites for the build: Git, bash (3.2 or later), GNU make (upstream's
-Makefile uses grouped targets, a GNU make 4.3 feature; the customer's macOS
-build passed with that system's `make`, whose version was not recorded and is
-presumably the stock 3.81; how an older GNU make reads those rules is not
-verified here), the POSIX text and file utilities of any flavour (`sed`, `awk`,
+Makefile uses grouped targets, a GNU make 4.3 feature; the generation
+targets also ran correctly under macOS's GNU Make 3.81 in the customer's
+acceptance run of 2026-12-09, though how 3.81 reads those rules was not
+examined), the POSIX text and file utilities of any flavour (`sed`, `awk`,
 `grep`, `find`, `sort`, `xargs`, `cmp`, `diff`), `sha256sum` or `shasum`, a C
 toolchain, opam 2, Python 3, and elan with Lean 4.35.0 installed (the committed `lean-toolchain`).
 The test ladder needs, beyond these: GNU `time` (`/usr/bin/time -v`),

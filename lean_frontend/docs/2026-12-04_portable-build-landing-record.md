@@ -67,4 +67,35 @@ or the `Makefile`, look for it in `scripts/fork_drift_manifest.txt`; a change
 to a pinned file needs its row re-pinned with a dated NOTE, and the fork-drift
 gate run, before the ladder is started.
 
-[AGENT 2026-12-04] wrote this record.
+## 5. Addendum, 2026-12-09: the acceptance test on a Mac passed
+
+Reported by the customer (the refinedc-lean release session) from its record
+`docs/dev/history/REHEARSAL-2026-12-09-MACOS.md` on that repository's branch
+`rehearsal/2026-12-09-macos`: a run on 2026-12-09 on the user's MacBook, with
+refinedc-lean pinning this repository at `3d07098b8`. Not run or observed by
+this repository's agent; the facts below are the customer's.
+
+- **Machine:** macOS 27.2.1, arm64, APFS case-insensitive, `/bin/bash`
+  3.2.57, BSD `sed`, Apple clang as `cc`, GNU Make 3.81 as `make`, opam 2.6.1
+  with an OCaml 5.4.0 switch and Lem at `2220010b`.
+- **The five build commands** (`make prelude-src`, `make lean-prelude-src`,
+  the two `dune build` and the `dune install`) all passed, with no change to
+  any fetched file, four times from nothing in four separate fetches.
+- **A fresh fetch is clean:** `git status` in the fetched package is empty
+  and no `lake` command reports local changes.
+- **GNU Make 3.81** ran `make prelude-src`, whose two rules are written as
+  grouped targets, each of the four times, and the translator built from the
+  result printed the customer's committed modules unchanged. How 3.81 reads
+  a grouped rule was not examined.
+
+This settles the first item of §3 for the customer's build path. Still not
+run on a Mac: `scripts/bootstrap.sh`, `scripts/preflight.sh --tier build`,
+`scripts/run_c.sh`, `make lean-native-obj` and the Lake build of this
+repository's own driver; the customer does not use them.
+
+An observation the customer passed on for lem-lean, not acted on here: a
+`lake exe` of a dependent's executable without `-q` replays about 37
+`depends on axioms` lines from `#print axioms` commands in
+`LemLibTheorems.lean`.
+
+[AGENT 2026-12-04] wrote this record; [AGENT 2026-12-09] the addendum.
