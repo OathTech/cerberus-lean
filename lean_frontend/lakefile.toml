@@ -363,6 +363,13 @@ name = "fuel-error-mapm-test"
 srcDir = "test"
 root = "Unit.FuelErrorMapMTest"
 
+# fuel monotonicity (Lem TODO 13): drive at a larger ambient fuel refines the smaller run
+# (S1 runND, S2 stability, S3 runND1); the proof tree is test/Unit/FuelMono/
+[[lean_exe]]
+name = "fuel-monotonicity-test"
+srcDir = "test"
+root = "Unit.FuelMonotonicityTest"
+
 # seam-hygiene H1 (2026-09-18): the hand-written seams' failure leaves are LemLib's opaque
 # `failwithI` — `#guard_msgs` on the orchestrator's two FAILING `rfl` probes (a transparent
 # leaf would make them succeed and the build RED), `failwithI` opaque in the environment,
