@@ -334,7 +334,7 @@ theorem digest_compare_eq_zero_iff (x y : String) :
       · rename_i _ hxy; exact eq_of_beq hxy
       · simp at h
   · rintro rfl
-    simp [String.lt_irrefl]
+    simp [Std.lt_irrefl]
 
 /-- The `Eq0 Nat` instance the symbol instance uses for the number (LemLib's
     `instEq0Nat_1`, whose `isEqual` is core's `==` on `Nat` since the BEq
