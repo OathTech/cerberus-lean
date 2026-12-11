@@ -107,7 +107,7 @@ build passed with that system's `make`, whose version was not recorded and is
 presumably the stock 3.81; how an older GNU make reads those rules is not
 verified here), the POSIX text and file utilities of any flavour (`sed`, `awk`,
 `grep`, `find`, `sort`, `xargs`, `cmp`, `diff`), `sha256sum` or `shasum`, a C
-toolchain, opam 2, Python 3, and elan with Lean 4.35.0 installed (the committed `lean-toolchain`).
+toolchain, opam 2, Python 3, and elan with Lean 4.36.0 installed (the committed `lean-toolchain`).
 The test ladder needs, beyond these: GNU `time` (`/usr/bin/time -v`),
 `timeout`, `setarch`, `gcc`, and Linux cgroup v2. The
 measured OCaml toolchain is 5.4.0 with opam 2.1.5 and Dune 3.23.1; the
