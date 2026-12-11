@@ -155,7 +155,7 @@ observed by running the report's reproducers on the fork's engines and on pristi
 | [19-dynamic-addrs-never-cleaned.md](19-dynamic-addrs-never-cleaned.md) | semantics | unchanged | Draft | No submission recorded |
 | [20-size-t-integer-rank-uac.md](20-size-t-integer-rank-uac.md) | semantics | fixed (D14) †, corrected 2026-11-14: the patch the report carried from 2026-11-04 to 2026-11-14 made `WCHAR_MAX > 0` answer 0 (un-forked upstream and gcc: 1); the report now carries the corrected patch, which leaves `wchar_t` and `wint_t` as upstream has them (dry-run against `c3ff8c53f` quoted), and a section on what the first patch got wrong; observed on the fork's engines 2026-11-14 | Draft; fixed in the fork 2026-11-04 and corrected 2026-11-14 (fork-ahead delta, contract D14; the report carries the patch) | No submission recorded; to be filed |
 | [21-provenance-lost-through-arithmetic-pvi.md](21-provenance-lost-through-arithmetic-pvi.md) | semantics | unchanged † | Draft | No submission recorded |
-| [22-ptrdiff-strips-array-layer.md](22-ptrdiff-strips-array-layer.md) | semantics | unchanged † | Draft | No submission recorded |
+| [22-ptrdiff-strips-array-layer.md](22-ptrdiff-strips-array-layer.md) | semantics | unchanged † | Draft; fixed upstream (`d6eab7d91`, 2026-11-24, rems-project/cerberus PR 1063, on the independent report rems-project/cerberus issue 1062) before it was filed | No submission recorded; not to be filed. The fix arrives with stage 2 of the merge-base bump |
 | [23-string-literal-init-of-char-array-members.md](23-string-literal-init-of-char-array-members.md) | semantics | unchanged † | Draft | No submission recorded |
 | [24-stdio-buffer-not-flushed-at-exit.md](24-stdio-buffer-not-flushed-at-exit.md) | semantics | fixed (D15) † | Draft; fixed in the fork 2026-11-06 (fork-ahead delta, contract D15; the report carries the patch; 25 merged into it) | No submission recorded; to be filed |
 | [25-atexit-not-run-on-main-return.md](25-atexit-not-run-on-main-return.md) | semantics | fixed (D15) † | Merged into 24 (2026-11-06); fixed in the fork | filed with 24 |
@@ -526,6 +526,9 @@ and gcc disagrees — the defect is in the shared model, not in our port:
     (impl_mem.ml:1961-1967) strips one `Array` layer off the pointee type
     before dividing: `&a[2] - &a[0]` on `int a[3][4]` is 8, not 2. One
     `match` to delete (the elaboration already passes the pointee type).
+    FIXED UPSTREAM 2026-11-24 (`d6eab7d91`, all three memory models, with the
+    test `tests/ci/0364-ptrdiff_array_elements.c`), reported there
+    independently; not filed from here. The fork is unchanged until stage 2.
 23. **23-string-literal-init-of-char-array-members.md** — TRUE BUG. A
     string literal initialising a `char`-array ELEMENT or MEMBER
     (`char a[2][3] = {"ab","cd"}`, `struct{char c[3];} w = {{"ab"}}`) is a

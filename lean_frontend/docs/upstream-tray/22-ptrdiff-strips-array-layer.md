@@ -137,3 +137,16 @@ $ gcc -std=c11 -w -O0 ptrdiff_array_layer.c && ./a.out
 (the six-column program of this report, run with `--nolibc`.) At `c3ff8c53f` the code quoted above is
 `memory/concrete/impl_mem.ml:1785-1790` inside `diff_ptrval` (`:1777`), text unchanged; `:1961-1967` was its
 position at `b9aeedcb4`. Fork status: unchanged in both engines (identical line). The fork has not changed this behaviour.
+
+## Fixed upstream (2026-11-24), not filed from here
+
+([AGENT 2026-12-11], read from rems-project/cerberus.) Upstream fixed this as proposed above, before this report was
+filed: `d6eab7d91` ("(memory) fix the difference of pointers to arrays", Kayvan Memarian, 2026-11-24, merged in
+[rems-project/cerberus PR 1063](https://github.com/rems-project/cerberus/pull/1063)) deletes the strip in `diff_ptrval`
+of the concrete, VIP and CHERI models and adds `tests/ci/0364-ptrdiff_array_elements.c`. The report it answers is
+[rems-project/cerberus issue 1062](https://github.com/rems-project/cerberus/issues/1062), filed independently the same
+day (`q - p` on `int (*)[3]` printed 6, not 2). So this draft is not to be filed. The fork keeps upstream's old
+behaviour in both engines until stage 2 of the merge-base bump brings `d6eab7d91` into the base (TODO.md: reported
+fixes are not implemented here unless a consumer is blocked); then `CerbMem.diffPtrval` drops the strip with the
+oracle, and the probes `ptr_array_ptrdiff_scaling.c` and `ptr_2d_array_arith.c` (`tests/noodle-probes/ptr/README.md`)
+flip to gcc's answers.
