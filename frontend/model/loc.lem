@@ -41,6 +41,12 @@ val get_filename: t -> maybe string
 declare ocaml target_rep function get_filename = `Cerb_location.get_filename`
 declare lean target_rep function get_filename = `CerbLocation.getFilename`
 
+(* stable-names (opt-in, Lean only): the (line, column) where a location
+   starts; the OCaml target never numbers stably *)
+val stable_pos: t -> maybe (nat * nat)
+declare ocaml target_rep function stable_pos = `(fun _ -> None)`
+declare lean target_rep function stable_pos = `CerbLocation.stablePos`
+
 val is_library_location: t -> bool
 declare ocaml target_rep function is_library_location = `Cerb_location.is_library_location`
 declare lean target_rep function is_library_location = `CerbLocation.isLibraryLocation`
