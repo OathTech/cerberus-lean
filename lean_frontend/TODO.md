@@ -608,6 +608,17 @@ resumption rulings and errata). Branch `arc/semantics-audit-repairs`.
   `load_character_array_aux`. Increasing ambient fuel captured in callees
   needs separate composition proofs. The fuel-forms classifier still means
   kill-at-zero only; it does not certify stability or general propagation.
+  **Delivered for the driver, 2026-12-11** [AGENT 2026-12-11] (contributed proof
+  `test/Unit/FuelMono/`, unit test `fuel-monotonicity-test`): for every Core file,
+  with no hypothesis, `drive` from `initial_driver_state` at ambient fuel `n ≤ m`
+  gives `ResultsRefine`-related observations under `runND` and `runND1`, and the
+  same observation when the run at `n` has no fuel exhaustion; for every
+  implementation profile and switch set, and `CerbCall.driveCall` as a tree. The
+  six rows reachable from `drive` are covered by the composition proof
+  (`EvFuel`, `Printf`, `Loop`, `Driver` there); `eval_pexpr_aux_broken` stays
+  outside the drive cone. It needs the Lean-target `stExceptUndef_mapM` walk that
+  stops at the fuel error (`state_exception_undefined.lem`). Elaboration is not
+  covered (the statements fix the Core file).
 - **The defacto memory model is unreachable from `drive` (F-C2-4)** — 12
   fuel'd rows (9 measured) are dead code for the exec pipeline; decide
   whether they leave the exec-cone module lists (D-C2-7). S.

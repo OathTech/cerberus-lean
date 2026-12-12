@@ -1991,11 +1991,20 @@ for the three runners `runNDFuel`/`runND1Fuel`/`runND1TraceFuel` and for
 fuel-exhaustion outcome (`NoFuel`), every larger budget yields the SAME
 observation — exact order, multiplicity, failure reasons, states and trace
 labels — with operands fixed and worker/observer budgets quantified
-independently. Fuel monotonicity for the seven driver-level absorbing
-workers (`driver2`, `full_eval_pexpr`, …) and whole-interpreter stability
-under a larger AMBIENT fuel captured inside operands are NOT provided: they
-depend on how each body consumes exhaustion (lem-lean fuel-parameter record
-§5) and need composition proofs. A FUEL row is never counted as agreement.
+independently. Fuel MONOTONICITY of the driver under a larger AMBIENT fuel
+captured inside operands is delivered too (2026-12-11, `test/Unit/FuelMono/`,
+unit test `fuel-monotonicity-test`; [AGENT 2026-12-11]): for every Core file,
+with no hypothesis, `drive` from `initial_driver_state` at fuel `n ≤ m` gives
+`ResultsRefine`-related observations under `runND` and `runND1` (completed
+results keep their order, multiplicity and exact value, final state included;
+a fuel-exhaustion outcome may become any block of results), and the same
+observation when the run at `n` has no fuel exhaustion. It composes the six
+driver-level absorbing workers reachable from `drive` (`driver2`,
+`full_eval_pexpr`, …) and needs the Lean-target `stExceptUndef_mapM` walk that
+stops at the fuel error. It says nothing about elaboration (the statements fix
+the Core file) or about the measured counters' `fuelExhausted` sentinels beyond
+their being the same value at both fuels. A FUEL row is never counted as
+agreement.
 Records: `docs/2026-09-02_fuel-arc-design.md`,
 `docs/2026-09-04_fuel-parameter-C1-record.md`.
 **The address-space top is a parameter too** (address-space-bound slice,
@@ -2129,7 +2138,8 @@ The claims this validation surface supports are exactly:
 5. Fuel is a quantified parameter (§7). Wrapper equations, measured
    sufficiency lemmas and zero-case lemmas establish their stated local
    contracts; the ND runners and `nd_bind`/`liftND`/`liftAction` carry
-   kernel-checked completed-observation STABILITY theorems (§7). General
+   kernel-checked completed-observation STABILITY theorems, and `drive` an
+   ambient-fuel MONOTONICITY theorem (§7). General
    completion, driver-level propagation and whole-interpreter stability
    remain obligations under explicit hypotheses; these local results do not
    establish universal agreement with oracle-terminating runs.
