@@ -808,6 +808,24 @@
         "stdout_sha256": "d241d1e6baf0ac9cd9c61df057f20faded69b95fb0ccd724250a017d8f3cdbbf",
         "diagnostic_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
       }
+    },
+    "ci/0296-global_const_array.undef.c": {
+      "class": "shared-model-fix",
+      "citation": [
+        "lean_frontend/docs/upstream-tray/104-const-array-decays-to-pointer-to-unqualified.md",
+        "lean_frontend/docs/2026-12-12_const-array-decay-record.md"
+      ],
+      "rationale": "`const int ys[2] = {1, 2}; ... ys[0] = 1; // but this is UB` (upstream's CI test of a store to an element of a const array; the tests/ci corpus is a REPORTING row of this instrument, not part of Tier B row 10). Pristine upstream c3ff8c53f types `ys` as converting to `int *` (its array-to-pointer conversion drops the qualifiers of the array lvalue, under its own TODO in genTyping.lem perform_decays), accepts the store and reports it at run time: an `Undefined {ub: \"UB064_modifying_const\", ...}` line, exit 1. Since the fork-ahead delta of 2026-12-12 (contract D21; [USER 2026-12-12] ruled the fix; tray 104) the pointer keeps the qualifiers (C17 6.7.3#9, 6.3.2.1#3), `ys[0]` is not a modifiable lvalue and both of the fork's engines reject the program at typing: `error: constraint violation: expression is not assignable` (6.5.16#2), empty stdout, exit 1. gcc 15.2 -std=c11 -pedantic-errors rejects it too (assignment of a read-only location). The engines' agreement on this shape is pinned by scripts/check_const_array_decay.sh (v_direct_store). Class shared-model-fix; the row leaves when upstream absorbs the fix. Added 2026-12-12 [AGENT 2026-12-12], within the user's ruling.",
+      "upstream": {
+        "status": 1,
+        "stdout_sha256": "7da2e2953dbc26b8b6f9caaf9f2894ce1f6544702d243469f35a4974a8157929",
+        "diagnostic_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "fork": {
+        "status": 1,
+        "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "diagnostic_sha256": "40a645d407b1f2808d6f811bca8c03894cd984cf843630e95a493771eac66d00"
+      }
     }
   }
 }

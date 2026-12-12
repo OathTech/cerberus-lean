@@ -689,6 +689,16 @@ if ! "$DISCARDED_CONSTRUCTS_SH" --selftest; then
     echo "test_unit: discarded-construct witnesses FAILED"
     exit 1
 fi
+# Contract D21 (2026-12-12; upstream-tray report 104): the qualifiers of an array lvalue reach the pointer it
+# converts to. 54 programs on both engines through the same engine as the two lanes above: 27 constraint
+# violations gcc rejects (26 of them accepted before), 22 valid controls that must not move, five _Generic
+# programs whose answer is corrected; pristine upstream's lines the negative control. Record
+# lean_frontend/docs/2026-12-12_const-array-decay-record.md.
+CONST_ARRAY_DECAY_SH="$(dirname "$PURITY_SH")/check_const_array_decay.sh"
+if ! "$CONST_ARRAY_DECAY_SH" --selftest; then
+    echo "test_unit: const-array-decay witnesses FAILED"
+    exit 1
+fi
 
 # The implementation-profile witness lane (arc/impl-profile, 2026-11-22, contract D20): the profile is a property of
 # the RUN, selected on each engine by `--impl-profile=default|hafnium` and read by the desugarer's constant

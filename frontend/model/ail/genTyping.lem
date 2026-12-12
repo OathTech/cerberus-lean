@@ -1846,8 +1846,20 @@ and perform_decays sigm ctx a_expr =
               else
                 ()
             end in
+            (* FORK (2026-12-12; contract D21; upstream-tray report 104): the qualifiers of an array
+               lvalue qualify its element type (C17 6.7.3#9), so the pointer it converts to (6.3.2.1#3)
+               points to the so-qualified element type. Upstream builds that pointer unqualified (its TODO
+               above), which let `int *p = ys;` for `const int ys[2]` through and typed
+               `_Generic(ys, const int *: ..., int *: ...)` as `int *`. *)
+            let decayed_ty =
+              match AAux.array_coercion ty with
+                | Ctype annots (Pointer _ elem_ty) ->
+                    Ctype annots (Pointer qs elem_ty)
+                | ty' ->
+                    ty'
+              end in
             E.return (
-              AnnotatedExpression (GenRValueType (inject_type (AAux.array_coercion ty)))
+              AnnotatedExpression (GenRValueType (inject_type decayed_ty))
                 std_annots (Loc.locOf a_expr) (AilEarray_decay a_expr)
             )
         else

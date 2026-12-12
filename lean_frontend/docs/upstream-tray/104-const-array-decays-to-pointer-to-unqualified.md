@@ -36,6 +36,48 @@ Control, diagnosed by upstream: `const int y = 1; int main(void) { int *p = &y; 
 
 (Measured 2026-12-11 with `cerberus --nolibc --exec --batch --mode=exhaustive` on the un-forked upstream binary and runtime @ `c3ff8c53f`; gcc 15.2 `-std=c11 -pedantic-errors -fsyntax-only`. Reported by a consumer, refinedc-lean, which saw its own front end receive an ordinary store to `ys` for (a), and saw the same in upstream RefinedC `2e89846b` with its Cerberus `f11e6b33`. Upstream's own tests `tests/ci/0296-global_const_array.undef.c` and its `cheri-ci` copy expect the run-time UB for a direct store.)
 
+## A valid program with a wrong answer
+
+```c
+const int ys[2] = {1, 2};
+int main(void) { return _Generic(ys, const int *: 1, int *: 2, default: 3); }
+```
+
+Upstream: `Defined {value: "Specified(2)", stdout: "", stderr: "", blocked: "false"}`; gcc: exit status 1. The
+controlling expression undergoes the array-to-pointer conversion (6.5.1.1#2 as amended by DR 481) and has type
+`const int *`.
+
+A store through a `const struct S *` to an array member of a non-const object is not caught at run time either
+(the object is not const), so it runs silently:
+
+```c
+struct S { int a[2][2]; };
+int main(void) { struct S t; t.a[1][1] = 4; const struct S *s = &t; s->a[1][1] = 2; return 0; }
+```
+
+Upstream: `Defined {value: "Specified(0)", ...}`; gcc: assignment of a read-only location.
+
+(Both measured 2026-12-12, same binary and flags.)
+
+## Suggested fix
+
+The live site is the array arm of `perform_decays` in `frontend/model/ail/genTyping.lem` (@ `c3ff8c53f` :1840,
+under `(* TODO: qualifiers?? *)`), which has the lvalue's qualifiers `qs` in hand and discards them:
+
+```
+-              AnnotatedExpression (GenRValueType (inject_type (AAux.array_coercion ty)))
++              AnnotatedExpression (GenRValueType (inject_type decayed_ty))
+```
+
+with `decayed_ty` the result of `AAux.array_coercion ty` rebuilt as `Pointer qs elem_ty`. Nested arrays need
+nothing more: the row of a const two-dimensional array is an lvalue with the same qualifiers. With this change
+upstream's own `tests/ci/0296-global_const_array.undef.c` is rejected at typing (6.5.16#2) where it expects the
+run-time UB064.
+
 ## Fork status
 
-Unchanged in the fork: both engines give upstream's four results (measured the same day on the fork's oracle and on the Lean port, which agree line for line). An invalid program is accepted; nothing is refused or repaired. The consumer refuses these conversions and stores on its own side.
+Fixed in the fork (contract D21, 2026-12-12), with the patch above, a registered fork-ahead delta; both engines
+change together (shared Lem). `scripts/check_const_array_decay.sh` pins 54 programs on both engines (27
+constraint violations, 22 valid controls, 5 `_Generic` programs), with gcc 15.2's answers beside them and the
+upstream answers recorded above as its negative control. Record:
+`lean_frontend/docs/2026-12-12_const-array-decay-record.md`.

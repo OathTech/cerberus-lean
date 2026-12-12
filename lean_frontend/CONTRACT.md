@@ -676,3 +676,25 @@ witnesses and are not "thinly tested": they do not answer.
   Where the claim stops: programs outside the witness set under `hafnium`; the preprocessor; quotation; every memory
   model but the concrete one; Morello's profile and the other fields of the implementation record, which stay
   constants shared by the two profiles.
+
+- **D21 — the qualifiers of an array reach the pointer it converts to** ([USER 2026-12-12] ruling; record
+  `docs/2026-12-12_const-array-decay-record.md`; upstream-tray report 104; reported by refinedc-lean 2026-12-11).
+  An array lvalue converts (C17 6.3.2.1#3) to a pointer to its element type with the lvalue's qualifiers (6.7.3#9):
+  `ys` for `const int ys[2]` is a `const int *` on both engines. Upstream builds the pointer unqualified, under its
+  own TODO; the fork overrides it in the shared Lem model (`perform_decays`, `frontend/model/ail/genTyping.lem`), a
+  fork-ahead delta of the first kind. The user ruled the override after a refusal was worked out and found worse:
+  the standard's text is unambiguous, the refusal either stopped the C library or needed the corrected type
+  computed beside upstream's, and it left `_Generic` wrong. Consequences, each pinned by
+  `scripts/check_const_array_decay.sh` (ladder row 1; 54 programs of `tests/const_array_decay/`, both engines,
+  gcc 15.2's answers beside them, pristine's lines the negative control): initializing, assigning, passing or
+  returning a qualified array as a pointer to the unqualified element type, and a direct store to an element, are
+  constraint violations at typing with upstream's existing diagnostics (27 programs; upstream accepted 26 of them,
+  finding a store at run time as UB064 only where the object was const, and a read never); `_Generic` on a
+  qualified array selects the qualified association (5 programs, each a wrong `Defined` answer before); 22 valid
+  controls keep their answers and their elaborated Core. Upstream's CI test of the run-time UB
+  (`tests/ci/0296-global_const_array.undef.c`) is rejected at typing: a registered difference from pristine
+  (`scripts/upstream_oracle_differences.json`). Where the claim stops: the qualifiers are carried, a `volatile`
+  access means what it meant; run-time detection of a store to a const compound literal, parameter or struct
+  member reached through a cast is tray 93, unchanged; C23's array qualification is not modelled; the witness is
+  54 programs, and the 8,204 tracked test programs show only that nothing else among them changed its typing
+  outcome.

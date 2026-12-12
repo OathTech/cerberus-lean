@@ -69,6 +69,14 @@ row 1): the `printf` family's conversions are supported or refused as follows; a
 refusal is a loud stop on both engines (oracle exit 125, Lean abort 134) with one
 attributed text naming the conversion, never a wrong answer.
 
+Qualified arrays (contract D21, 2026-12-12; witness `scripts/check_const_array_decay.sh`, row 1):
+an array converts to a pointer to its element type with the array's qualifiers (C17
+6.7.3#9), where upstream builds the pointer unqualified. `int *p = ys;` for `const int
+ys[2]`, the same as an argument or a return value, and a store to `ys[0]` are constraint
+violations on both engines; `_Generic(ys, const int *: ..., int *: ...)` selects the first
+association. An explicit cast removes the qualifier as before, and a store through it to a
+const object is UB064 at run time.
+
 Attributes and discarded constructs (contract D19, 2026-11-20; witnesses
 `scripts/check_attribute_carriage.sh` and `scripts/check_discarded_constructs.sh`, row 1): a
 C23 `[[...]]` attribute is carried to Ail wherever the grammar accepts it and is given

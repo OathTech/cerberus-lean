@@ -1,0 +1,60 @@
+# tests/const_array_decay/expected.txt — pins of scripts/check_const_array_decay.sh (contract D21; record
+# lean_frontend/docs/2026-12-12_const-array-decay-record.md). Tab-separated: name, class, payload[, the Lean
+# engine's line for a `stop`]. Classes are defined in scripts/discard_witness.py. Derived 2026-12-12 from the
+# oracle (`discard_witness.py --derive-exec`) and reviewed row by row against gcc 15.2 (`-std=c11
+# -pedantic-errors`, gcc.txt): v_* are constraint violations gcc rejects, c_* valid controls, g_* valid programs
+# whose answer the fix corrects.
+c_2d_ptr_const	exec	Defined {value: "Specified(4)", stdout: "", stderr: "", blocked: "false"}
+c_2d_read	exec	Defined {value: "Specified(7)", stdout: "", stderr: "", blocked: "false"}
+c_addr_whole_const	exec	Defined {value: "Specified(2)", stdout: "", stderr: "", blocked: "false"}
+c_arg_const	exec	Defined {value: "Specified(2)", stdout: "", stderr: "", blocked: "false"}
+c_cast_read	exec	Defined {value: "Specified(2)", stdout: "", stderr: "", blocked: "false"}
+c_cast_store	ub	Undefined {ub: "UB064_modifying_const"
+c_compare	exec	Defined {value: "Specified(2)", stdout: "", stderr: "", blocked: "false"}
+c_compound_literal_const	exec	Defined {value: "Specified(2)", stdout: "", stderr: "", blocked: "false"}
+c_cond_const	exec	Defined {value: "Specified(4)", stdout: "", stderr: "", blocked: "false"}
+c_const_char_array	exec	Defined {value: "Specified(101)", stdout: "", stderr: "", blocked: "false"}
+c_const_ptr	exec	Defined {value: "Specified(2)", stdout: "", stderr: "", blocked: "false"}
+c_const_void_ptr	exec	Defined {value: "Specified(1)", stdout: "", stderr: "", blocked: "false"}
+c_local_read	exec	Defined {value: "Specified(3)", stdout: "", stderr: "", blocked: "false"}
+c_nonconst	exec	Defined {value: "Specified(8)", stdout: "", stderr: "", blocked: "false"}
+c_param_const	exec	Defined {value: "Specified(2)", stdout: "", stderr: "", blocked: "false"}
+c_read	exec	Defined {value: "Specified(2)", stdout: "", stderr: "", blocked: "false"}
+c_sizeof	exec	Defined {value: "Specified(2)", stdout: "", stderr: "", blocked: "false"}
+c_string_literal	exec	Defined {value: "Specified(98)", stdout: "", stderr: "", blocked: "false"}
+c_struct_read	exec	Defined {value: "Specified(3)", stdout: "", stderr: "", blocked: "false"}
+c_typedef_2d	exec	Defined {value: "Specified(7)", stdout: "", stderr: "", blocked: "false"}
+c_typedef_read	exec	Defined {value: "Specified(2)", stdout: "", stderr: "", blocked: "false"}
+c_volatile_ptr	exec	Defined {value: "Specified(2)", stdout: "", stderr: "", blocked: "false"}
+g_generic	exec	Defined {value: "Specified(1)", stdout: "", stderr: "", blocked: "false"}
+g_generic_elem	exec	Defined {value: "Specified(1)", stdout: "", stderr: "", blocked: "false"}
+g_mixed_uses	exec	Defined {value: "Specified(4)", stdout: "", stderr: "", blocked: "false"}
+g_struct_2d	exec	Defined {value: "Specified(9)", stdout: "", stderr: "", blocked: "false"}
+g_typedef_2d	exec	Defined {value: "Specified(4)", stdout: "", stderr: "", blocked: "false"}
+v_2d_ptr	stop	v_2d_ptr.c:2:32: error: constraint violation: initializing 'signed int*[2]' with an expression of type 'const signed int*[2]' discards qualifiers	Error {msg: "typechecking failed at v_2d_ptr.c:2:32-33"}
+v_2d_row	stop	v_2d_row.c:2:27: error: constraint violation: initializing 'signed int*' with an expression of type 'const signed int*' discards qualifiers	Error {msg: "typechecking failed at v_2d_row.c:2:27-31"}
+v_2d_store	stop	v_2d_store.c:2:18: error: constraint violation: expression is not assignable	Error {msg: "typechecking failed at v_2d_store.c:2:18-25 (cursor: 2:26)"}
+v_addr_elem	stop	v_addr_elem.c:2:27: error: constraint violation: initializing 'signed int*' with an expression of type 'const signed int*' discards qualifiers	Error {msg: "typechecking failed at v_addr_elem.c:2:27-33"}
+v_addr_whole	stop	v_addr_whole.c:2:32: error: constraint violation: initializing 'signed int*[2]' with an expression of type 'const signed int*[2]' discards qualifiers	Error {msg: "typechecking failed at v_addr_whole.c:2:32-35"}
+v_arg	stop	v_arg.c:3:27: error: constraint violation: passing 'const signed int*' to parameter of type 'signed int*' discards qualifiers	Error {msg: "typechecking failed at v_arg.c:3:27-29"}
+v_assign	stop	v_assign.c:2:30: error: constraint violation: assigning to 'signed int*' from 'const signed int*' discards qualifiers	Error {msg: "typechecking failed at v_assign.c:2:30-32 (cursor: 2:28)"}
+v_compound_assign	stop	v_compound_assign.c:2:24: error: constraint violation: invalid operands to binary expression ('signed int' and 'signed int')	Error {msg: "typechecking failed at v_compound_assign.c:2:18-28"}
+v_compound_literal	stop	v_compound_literal.c:1:27: error: constraint violation: initializing 'signed int*' with an expression of type 'const signed int*' discards qualifiers	Error {msg: "typechecking failed at v_compound_literal.c:1:27-46"}
+v_cond	stop	v_cond.c:3:38: error: constraint violation: initializing 'signed int*' with an expression of type 'const signed int*' discards qualifiers	Error {msg: "typechecking failed at v_cond.c:3:38-49"}
+v_direct_store	stop	v_direct_store.c:2:18: error: constraint violation: expression is not assignable	Error {msg: "typechecking failed at v_direct_store.c:2:18-23 (cursor: 2:24)"}
+v_incr	stop	v_incr.c:2:18: error: constraint violation: cannot increment value of type 'signed int'	Error {msg: "typechecking failed at v_incr.c:2:18-23 (cursor: 2:23)"}
+v_init	stop	v_init.c:2:27: error: constraint violation: initializing 'signed int*' with an expression of type 'const signed int*' discards qualifiers	Error {msg: "typechecking failed at v_init.c:2:27-29"}
+v_local	stop	v_local.c:1:53: error: constraint violation: initializing 'signed int*' with an expression of type 'const signed int*' discards qualifiers	Error {msg: "typechecking failed at v_local.c:1:53-55"}
+v_member_const_array	stop	v_member_const_array.c:3:27: error: constraint violation: initializing 'signed int*' with an expression of type 'const signed int*' discards qualifiers	Error {msg: "typechecking failed at v_member_const_array.c:3:27-30"}
+v_ptr_arith	stop	v_ptr_arith.c:2:27: error: constraint violation: initializing 'signed int*' with an expression of type 'const signed int*' discards qualifiers	Error {msg: "typechecking failed at v_ptr_arith.c:2:27-33"}
+v_return	stop	v_return.c:2:23: error: constraint violation: returning 'const signed int*' from a function with result type 'signed int*' discards qualifiers	Error {msg: "typechecking failed at v_return.c:2:23-25 (cursor: 2:16 - 2:26)"}
+v_static_local	stop	v_static_local.c:1:60: error: constraint violation: initializing 'signed int*' with an expression of type 'const signed int*' discards qualifiers	Error {msg: "typechecking failed at v_static_local.c:1:60-62"}
+v_struct_2d_ptr	stop	v_struct_2d_ptr.c:2:83: error: constraint violation: initializing 'signed int*[2]' with an expression of type 'const signed int*[2]' discards qualifiers	Error {msg: "typechecking failed at v_struct_2d_ptr.c:2:83-87"}
+v_struct_2d_store	stop	v_struct_2d_store.c:2:69: error: constraint violation: expression is not assignable	Error {msg: "typechecking failed at v_struct_2d_store.c:2:69-79 (cursor: 2:80)"}
+v_struct_arrow	stop	v_struct_arrow.c:3:52: error: constraint violation: initializing 'signed int*' with an expression of type 'const signed int*' discards qualifiers	Error {msg: "typechecking failed at v_struct_arrow.c:3:52-57"}
+v_struct_member	stop	v_struct_member.c:3:27: error: constraint violation: initializing 'signed int*' with an expression of type 'const signed int*' discards qualifiers	Error {msg: "typechecking failed at v_struct_member.c:3:27-30"}
+v_struct_member_store	stop	v_struct_member_store.c:3:18: error: constraint violation: expression is not assignable	Error {msg: "typechecking failed at v_struct_member_store.c:3:18-24 (cursor: 3:25)"}
+v_typedef	stop	v_typedef.c:3:27: error: constraint violation: initializing 'signed int*' with an expression of type 'const signed int*' discards qualifiers	Error {msg: "typechecking failed at v_typedef.c:3:27-29"}
+v_typedef_2d	stop	v_typedef_2d.c:3:32: error: constraint violation: initializing 'signed int*[2]' with an expression of type 'const signed int*[2]' discards qualifiers	Error {msg: "typechecking failed at v_typedef_2d.c:3:32-34"}
+v_void_ptr	stop	v_void_ptr.c:2:28: error: constraint violation: incompatible pointer types initializing 'void*' with an expression of type 'const signed int*'	Error {msg: "typechecking failed at v_void_ptr.c:2:28-30"}
+v_volatile	stop	v_volatile.c:2:27: error: constraint violation: initializing 'signed int*' with an expression of type 'volatile signed int*' discards qualifiers	Error {msg: "typechecking failed at v_volatile.c:2:27-29"}

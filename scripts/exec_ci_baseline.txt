@@ -1,5 +1,11 @@
 # exec differential baseline — written by test_exec.sh --write-baseline
 # format: <file.c> <STATUS>   (see test_exec.sh header for the taxonomy)
+# 2026-12-12 contract D21 (record lean_frontend/docs/2026-12-12_const-array-decay-record.md section 5): one row
+#   moves, a deliberate re-record. 0296-global_const_array.undef.c UB_MATCH -> CERB_SKIP: upstream's test stores
+#   to an element of a const array and expects the run-time UB064; both engines now reject the store at typing
+#   (6.5.16#2, "expression is not assignable"), which this lane classes as the oracle not running the program.
+#   The agreement of the two engines on that rejection is pinned by scripts/check_const_array_decay.sh
+#   (v_direct_store, the same program shape), not here.
 # 2026-10-30 merge-base bump stage 1 (upstream b9aeedcb4 -> c3ff8c53f; record
 #   lean_frontend/docs/2026-10-29_merge-base-bump-stage1-record.md section 4): three rows move, each an
 #   upstream fix carried by the new base. 0120-addition_null_pointer.error.c and
@@ -260,7 +266,7 @@
 0293-compound-assignment.error.c CERB_SKIP
 0294-va_start-arg-type.error.c CERB_SKIP
 0295-global_const_int.undef.c UB_MATCH
-0296-global_const_array.undef.c UB_MATCH
+0296-global_const_array.undef.c CERB_SKIP
 0297-atomic_memberof.undef.c UB_MATCH
 0298-atomic_memberofptr.undef.c UB_MATCH
 0299-qualified_ptrdiff.c MATCH
