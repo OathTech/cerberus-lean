@@ -72,6 +72,51 @@ of this work's scope.
   checks are downstream work; the operator reported acceptance on September 24
   (SUPPORTED.md), without a new independently measured downstream pin.
 
+## Customer-reported items (2026-12-21)
+
+Logged at the user's request [USER 2026-12-21] from a customer's twelve draft issues and from two observations
+sent by refinedc-lean; first reading [AGENT 2026-12-21] in
+[`docs/2026-12-21_customer-issues-triage.md`](docs/2026-12-21_customer-issues-triage.md), which has the detail, what
+was checked (the citations) and what was not (the measurements and the patches). **None is started. None reports a
+wrong answer of the Lean port against the oracle.** Numbers are the customer's issue numbers. The customer's files
+with the reference patches are not in the repository (the triage record says where they were).
+
+- **To examine first: Core library binders are not freshened per scope (customer 5).** `CoreParser.mkSym` makes a
+  symbol from the hash of the identifier's spelling, so same-named local binders of `std.core`, the implementation
+  file and the libc Core are one symbol; the OCaml Core parser freshens per scope. Whether execution's substitution
+  can capture because of it is unexamined: establish that (or find the program) before treating the freshening pass
+  as a mere tidy-up.
+- **Undecided, silently defined answer (refinedc-lean, upstream behaviour): compound shift assignment.** `x >>= n` /
+  `x <<= n` with a wider count type is evaluated at the count's type, so a shift ISO C leaves undefined gets a value
+  on pristine and both engines, where the plain shift is UB51b. Needs a tray report and the user's decision between
+  a refusal and a fix.
+- **To file (refinedc-lean, upstream behaviour): no conversion at an atomic store or an `_Atomic` initialiser.** An
+  out-of-range value stops all three engines at upstream's `bytes_of_int` assertion (loud). Needs a tray report;
+  the crash-to-refusal refinement is available.
+- **Performance of the memory model (customer 1, 2, 3).** (1) `MemState.deadAllocations` as a set, not a list
+  (quadratic liveness scans); (2) erase a killed allocation's bytes from `bytemap` (a deliberate difference from the
+  oracle: audit every reader first); (3) make the driver's event trace opt-in through an instance-implicit class
+  (shared Lem model, a new binder for consumers).
+- **Performance of the tag tables and of linking (customer 4, 11, 12).** (4) whole-table scans of the tag
+  definitions on every access: the customer's option A (tree lookups, a counting fold) fits; its option C, an
+  `@[implemented_by]` pointer-identity cache, conflicts with the trust rules. (11) `Map.member` has no Lean
+  target representation in lem-lean, so each call flattens the map (the customer measures 20 s of desugaring for
+  4,000 structs): two lines in lem-lean, then a re-pin. (12) `Pmap.union` without an empty-side short-circuit,
+  `safe_map_union` rebuilding two sets per link step, `merge_globs` re-running a quadratic sort per unit (the last
+  is upstream's).
+- **Features, each needing the user's charter (customer 6, 9).** (6) accept
+  `--switches=PNVI_ae_udi,permissive_pointer_arith` and port the permissive arm of pointer subtraction (today a
+  declared refusal); (9) `wchar_t`'s underlying type as a field of the implementation profile (`-fshort-wchar`;
+  contract D20's class).
+- **Structure (customer 7, 8, 10).** (7) refusal leaves as `NDkilled (Other (MerrOther …))`, distinguishable in the
+  kernel from fuel exhaustion (touches `formatted.lem`; related to the open item on refusals arriving in panic
+  frames); (8) post-link execution and the batch printers out of `Main.lean` into a library module; (10) drop the
+  redundant tag-definitions parameter of `offsetofIval` (needs lem-lean's `reader_consumer` to name its readers).
+- **Parked, not landed: the qualifiers of an array reaching the pointer it converts to (contract D21 on the branch
+  `fix/const-array-decay`; tray 104; reported by refinedc-lean).** The pre-merge review found the fix moves valid
+  C17 programs to C23's answer for multi-dimensional arrays; the user's ruling between three ways forward is open.
+  Start from `docs/2026-12-20_const-array-decay-park-record.md` on that branch.
+
 ## Queued larger work
 
 - **Locations in the Core text transport** (declared limitation N4, VALIDATION.md 2b; found by
