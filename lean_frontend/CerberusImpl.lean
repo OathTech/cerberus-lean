@@ -72,11 +72,10 @@ def enumDefinitionsUnreachable (_ : Unit) : EnumDefs :=
     input naming an enum tag no C source declared — the .core path's map is empty, as
     the oracle's registry is there). -/
 def lookupEnum (enumDefs : EnumDefs) (tag_sym : sym) : integerType :=
-  -- the spine scan with `symbolEquality` (digest + number, description-insensitive) —
-  -- the same lookup shape as the tag lookups (CerbTagsWf.lookupEntry) and the
-  -- `Symbol.symbol_compare` parity of the OCaml registry (ocaml_implementation.ml:145)
-  match (fmapElements enumDefs).find? (fun (k, _) => symbolEquality k tag_sym) with
-  | some (_, ity) => ity
+  -- The generated map captures the symbol comparator, as in the
+  -- OCaml registry (ocaml_implementation.ml:145).
+  match fmapLookupBy symbol_compare tag_sym enumDefs with
+  | some ity => ity
   | none => failwithI (CerbStop.render (.upstreamCrash (CerbStopSites.enumMissing s!"Ocaml_implementation.typeof_enum: '{show_symbol tag_sym}' was not registered")))
 
 /-- Resolve an `Enum` through the map and leave every other type as it is — the
@@ -443,12 +442,9 @@ def targetPtrSize : Nat :=
   | some n => n
   | none => failwithI (CerbStop.render (.upstreamCrash (CerbStopSites.targetPtrSize "CerberusImpl.targetPtrSize: the concrete memory model requires a complete implementation")))
 
-/- The threaded tag environment is the Fmap itself (the same value the
-   ambient global holds); enumeration-spine conversion happens only at
-   the tag-LOOKUP arms (`CerbTagsWf.lookupEntry` = `fmapElements … |>.find?
-   symbolEquality`, the exact pre-threading per-arm lookup named ONCE so
-   the C4 sufficiency proofs can speak about it; leaf-type sizeof/alignof
-   pay no conversion). -/
+/- The threaded and ambient environments are both Fmaps. Every arm
+   looks up its tag through CerbTagsWf.lookupEntry, the same operation
+   used in the layout sufficiency proofs. -/
 private abbrev TagDefs := CerbTags.TagDefsMap
 
 
@@ -517,7 +513,7 @@ def offsetsofMembers_lemFuel (lemFuel : Nat) (enumDefs : EnumDefs) (ambient : Ta
     unless `ignoreFlexible`. Union: every member at offset 0, last_offset
     0 (impl_mem.ml:128-129). Missing tag: OCaml's Pmap.find raises
     Not_found — panic here.
-    Tag lookup uses symbolEquality (digest+nat, description-INSENSITIVE
+    Tag lookup uses the captured symbol order (digest+nat, description-INSENSITIVE
     — OCaml's symbol_compare/Pmap key order, symbol.lem), NOT the derived
     BEq which also compares the description. Same for every tag lookup in
     this file. -/
@@ -685,9 +681,17 @@ def offsetsofMembers (enumDefs : EnumDefs) (ambient : TagDefs)
 
 /-- Measured wrapper (tagDefs explicit, like OCaml offsetsof; hypothesis
     `AcyclicPair ambient tagDefs`). -/
-def offsetsof (enumDefs : EnumDefs) (ambient : TagDefs) (tagDefs : TagDefs) (tagSym : sym)
+@[inline] def offsetsof (enumDefs : EnumDefs) (ambient : TagDefs) (tagDefs : TagDefs) (tagSym : sym)
     (ignoreFlexible : Bool := false) : List (identifier × ctype × Nat) × Nat :=
   offsetsof_lemFuel (CerbTagsWf.offsetsofBound ambient tagDefs) enumDefs ambient tagDefs tagSym ignoreFlexible
+
+/-- The concrete model has one table for both struct and union layout.
+    Specialize the general wrapper here so the compiled code can share
+    its two identical weight computations. The general two-table lemma
+    still applies by definitional equality. -/
+def offsetsofIn (enumDefs : EnumDefs) (tagDefs : TagDefs) (tagSym : sym)
+    (ignoreFlexible : Bool := false) : List (identifier × ctype × Nat) × Nat :=
+  offsetsof enumDefs tagDefs tagDefs tagSym ignoreFlexible
 
 /-- Measured + default-tagDefs wrapper (see memberAlign). -/
 def sizeofCtype (enumDefs : EnumDefs) (ambient : TagDefs) (cty : ctype) : Nat :=

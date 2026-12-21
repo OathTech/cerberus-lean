@@ -195,6 +195,13 @@ let liftCore_run m =
         ND.kill (ND.Other (DErr_core_run err))
   end
 
+(* Filter all keys, including those after the first match. *)
+let inline matching_keys p m =
+  let dom = Map.domain m in
+  let res = Set.filter p dom in
+  Set_extra.toList res
+declare lean target_rep function matching_keys = `CerbUtils.matchingKeys`
+
 val drive_fs_step: Mem.thread_id -> Core_run.thread_state -> driver_state -> Core_run.fs_oper -> driverM unit
 let drive_fs_step tid th_st dr_st fs_oper =
   let alignof_ival ty = Mem.integer_ival (Implementation.alignof_ty dr_st.core_file.Core.tagDefs ty) in
@@ -285,14 +292,11 @@ let drive_fs_step tid th_st dr_st fs_oper =
     )
   in
   let struct_sym name =
-    let dom = Map.domain dr_st.core_file.Core.tagDefs in
-    let res = Set.filter (fun sym ->
+    match matching_keys (fun sym ->
       match sym with
       | Symbol.Symbol _ _ (Symbol.SD_Id n) -> n = name
       | _ -> error ("symbol struct " ^ name ^ " not in tagDefs")
-      end) dom
-    in
-    match Set_extra.toList res with
+      end) dr_st.core_file.Core.tagDefs with
     | [] -> error ("no symbols for struct " ^ name ^ " in tagDefs")
     | [sym] -> sym
     | sym::_ -> sym

@@ -292,6 +292,6 @@ declare {lean} fuel val are_compatible_params = `fuelExhausted false`
    lean_frontend/CerbCtypeMeasure.lean (the qualified-helper seam form; proofs in
    Ctype_aux_lemMeasureProofs.lean). Each member's bound covers the WHOLE mutual
    block's depth from that entry (one shared counter). *)
-declare {lean} fuel_measure val are_compatible_aux = `CerbCtypeMeasure.auxBound p p0 p1`
-declare {lean} fuel_measure val are_compatible_params_aux = `CerbCtypeMeasure.paramsAuxBound env1 lemTail`
-declare {lean} fuel_measure val are_compatible_params = `CerbCtypeMeasure.paramsBound env1 params1 params2`
+declare {lean} fuel_measure val are_compatible_aux = `CerbCtypeMeasure.auxFuel p p0 p1`
+declare {lean} fuel_measure val are_compatible_params_aux = `CerbCtypeMeasure.paramsAuxFuel env1 lemTail`
+declare {lean} fuel_measure val are_compatible_params = `CerbCtypeMeasure.paramsFuel env1 params1 params2`

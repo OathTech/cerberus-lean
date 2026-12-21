@@ -8,6 +8,21 @@ import LemLib
 
 namespace CerbUtils
 
+/-- The linker inserts a unit into the accumulated visibility map. Both
+    maps use the same natural-number order. Probe the accumulated map with
+    its stored comparator. Never replace the union itself, whose shape can
+    affect which key survives later merges. -/
+def disjointDomains {α β γ : Type} (unitMap : Fmap α β) (acc : Fmap α γ) : Bool :=
+  match acc with
+  | .empty => true
+  | .mk cmp tree => fmapAll (fun k _ => (Pmap.find? cmp k tree).isNone) unitMap
+
+/-- On a tag table the map and its domain have the same symbol order.
+    Bindings are already in that order. Keep evaluating the predicate on
+    every key, including any malformed tag after the first match. -/
+def matchingKeys {α β : Type} (p : α → Bool) (m : Fmap α β) : List α :=
+  (fmapElements m).filterMap fun (k, _) => if p k then some k else none
+
 /-! ## Timing
     Corresponds to: Cerb_debug.begin_timing/end_timing in cerb_debug.ml
     (OCaml records wall-clock time to cerb.prof).

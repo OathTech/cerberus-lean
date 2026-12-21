@@ -1,5 +1,5 @@
 import CabsImport
-import Driver
+import RunLinked
 import Lean.Elab.Command
 
 /-! D-S acceptance: kernel equations on the generated mint and entry, the actual
@@ -9,6 +9,13 @@ kernel-checked on the pinned value. No native proof procedure or option bumps. -
 namespace RunDigestTest
 
 set_option autoImplicit false
+
+-- This executable provides its own main. Importing the linked-file runner
+-- must bring in neither the CLI entry point nor an ambient driver configuration.
+example [LemFuel] [CerberusImpl.ImplProfile] [CerbGlobal.Switches]
+    (top : Int) (supply : Nat) (units : List (String × translation_unit)) (f : file Unit) :
+    IO UInt8 :=
+  runLinked true false top none false [] supply (runDigest units) f
 
 def symDigest : sym → String
   | Symbol d _ _ => d

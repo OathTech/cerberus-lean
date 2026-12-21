@@ -573,6 +573,11 @@ let is_illtyped_conversion expected_ty arg_ty =
           true
     end
 
+(* The Lean target keeps the same fail-stop message inside a killed memory
+   step. Inlining preserves the other targets' error at each refusal. *)
+let inline formatter_refusal (msg: string) : Mem.memM 'a = error msg
+declare lean target_rep function formatter_refusal = `CerbMem.formatterRefusal`
+
 (* === FORK REFUSALS AND FIXES (fix/printf-refusals, 2026-11-07; contract D16; upstream-tray
    reports 26, 16, 68, 69, 70) ===
    The refusals take the D11/D12/D13 form: a pure Lem `error` with one attributed text per
@@ -801,19 +806,19 @@ let convert loc eval_conv prec_opt lm_opt cspec flags args =
   let floating is_implemented do_output =
     match lm_opt with
       | Just LM_L ->
-          error (floating_refusal lm_opt cspec)
+          formatter_refusal (floating_refusal lm_opt cspec)
       | Just lm ->
           if List.elem lm [LM_hh; LM_h; LM_ll; LM_j; LM_z; LM_t] then
             Mem.return (Right (U.Undef loc [U.UB158_invalid_length_modifier]))
           else if is_implemented then
             do_output
           else
-            error (floating_refusal lm_opt cspec)
+            formatter_refusal (floating_refusal lm_opt cspec)
       | Nothing ->
           if is_implemented then
             do_output
           else
-            error (floating_refusal lm_opt cspec)
+            formatter_refusal (floating_refusal lm_opt cspec)
     end in
   (* a function, not a value: both targets are strict, and the refusal must be raised only when
      the arm is taken *)
@@ -892,7 +897,7 @@ let convert loc eval_conv prec_opt lm_opt cspec flags args =
         match lm_opt with
           | Just LM_l ->
               (* wint_t *)
-              error (wide_refusal CS_c)
+              formatter_refusal (wide_refusal CS_c)
           | Just _ ->
               Mem.return (Right (U.undef loc [U.DUMMY "TODO_find_quote_printf_CS_c"]))
           | Nothing ->
@@ -904,7 +909,7 @@ let convert loc eval_conv prec_opt lm_opt cspec flags args =
         (* TODO: I don't like it ==> should rewrite it *)
         match lm_opt with
           | Just LM_l ->
-              error (wide_refusal CS_s)
+              formatter_refusal (wide_refusal CS_s)
           | Just _ ->
               (* FORK FIX (fix/printf-refusals, 2026-11-07): C17 7.21.6.1#7 — a length modifier
                  other than l with the s conversion is undefined behaviour (the rule the %f arm
@@ -974,7 +979,7 @@ let convert loc eval_conv prec_opt lm_opt cspec flags args =
               do_illtyped
         end
     | CS_n ->
-        error n_refusal
+        formatter_refusal n_refusal
     | CS_percent ->
         (* TODO: it seems that if there is a length, modif, flags, precision, ... it is undefined behaviour .... *)
         Mem.return (
@@ -1005,13 +1010,13 @@ let load_star_argument loc args =
           Mem.load loc arg_ty arg_ptr >>= fun (_, mval) ->
           match snd (Core_aux.valueFromMemValue mval) with
             | Core.Vloaded (Core.LVunspecified _) ->
-                error (star_refusal "an unspecified value")
+                formatter_refusal (star_refusal "an unspecified value")
             | Core.Vloaded (Core.LVspecified (Core.OVinteger ival)) ->
                 match Mem_aux.integerFromIntegerValue ival with
                   | Just n ->
                       Mem.return (Right (U.return (n, args')))
                   | Nothing ->
-                      error (star_refusal "not a constant")
+                      formatter_refusal (star_refusal "not a constant")
                 end
             | _ ->
                 error "Formatted.load_star_argument: a loaded signed int is neither unspecified nor an integer value"
@@ -1029,9 +1034,9 @@ let rec printf_aux loc eval_conv acc fs ty_ptrvals =
         let cspec = cp.cp_conversion_specifier in
         match (cspec, cp.cp_field_width, cp.cp_precision) with
           | (CS_percent, Just FW_asterisk, _) ->
-              error star_percent_refusal
+              formatter_refusal star_percent_refusal
           | (CS_percent, _, Just P_asterisk) ->
-              error star_percent_refusal
+              formatter_refusal star_percent_refusal
           | _ ->
         (* the `*` field width, then the `*` precision, read before the argument to be converted
            (7.21.6.1#5); a negative field width is the `-` flag and its magnitude, a negative

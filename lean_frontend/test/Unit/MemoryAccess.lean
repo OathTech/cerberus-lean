@@ -72,7 +72,7 @@ def stateEq (a b : MemState) : Bool :=
     (a.allocations.toList.zip b.allocations.toList).all (fun ((ka, va), (kb, vb)) => ka == kb && allocEq va vb)) &&
   a.iotaMap.toList == b.iotaMap.toList && a.funptrmap == b.funptrmap && a.varargs == b.varargs &&
   a.nextVarargsId == b.nextVarargsId && a.bytemap.toList == b.bytemap.toList &&
-  a.lastUsedUnionMembers == b.lastUsedUnionMembers && a.deadAllocations == b.deadAllocations &&
+  a.lastUsedUnionMembers == b.lastUsedUnionMembers && a.deadAllocations.toList == b.deadAllocations.toList &&
   a.dynamicAddrs == b.dynamicAddrs && a.lastUsed == b.lastUsed && a.requested == b.requested
 
 def actionEq [BEq α] : nd_action α String mem_error cs MemState → nd_action α String mem_error cs MemState → Bool

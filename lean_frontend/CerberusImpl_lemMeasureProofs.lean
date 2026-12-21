@@ -584,20 +584,64 @@ open CerbTagsWf
 /-- The entries of a map, in spine order (what both lookups return elements of). -/
 def entries (m : CerbTags.TagDefsMap) : List Entry := (fmapElements m).map Prod.snd
 
+/-- Dropping the stored key gives the same answer as the map library,
+    including on trees with nonstandard comparators. -/
+theorem lookup_eq_fmapLookupBy (m : CerbTags.TagDefsMap) (t : sym) :
+    lookup m t = fmapLookupBy symbol_compare t m := by
+  cases m with
+  | empty => rfl
+  | mk cmp tree =>
+    change (lookupNode cmp t tree).map Prod.snd = Pmap.find? cmp t tree
+    induction tree with
+    | Empty => rfl
+    | Node l k v r _ il ir =>
+      simp only [lookupNode, Pmap.find?]
+      cases cmp t k <;> first | rfl | exact il | exact ir
+
+private theorem bindingsAux_append (tree : Pmap sym Entry) (xs ys : List (sym × Entry)) :
+    Pmap.bindingsAux (xs ++ ys) tree = Pmap.bindingsAux xs tree ++ ys := by
+  induction tree generalizing xs with
+  | Empty => rfl
+  | Node l k v r _ il ir =>
+    rw [Pmap.bindingsAux, ir]
+    exact il ((k, v) :: Pmap.bindingsAux xs r)
+
+private theorem bindings_node (l r : Pmap sym Entry) (k : sym) (v : Entry) (n : Nat) :
+    Pmap.bindings (.Node l k v r n) = Pmap.bindings l ++ (k, v) :: Pmap.bindings r :=
+  bindingsAux_append l [] ((k, v) :: Pmap.bindings r)
+
+private theorem lookupNode_mem {cmp : sym → sym → LemOrdering} {t : sym} {tree : Pmap sym Entry}
+    {kv : sym × Entry} (h : lookupNode cmp t tree = some kv) : kv ∈ Pmap.bindings tree := by
+  induction tree with
+  | Empty => cases h
+  | Node l k v r n il ir =>
+    rw [bindings_node, List.mem_append, List.mem_cons]
+    rw [lookupNode] at h
+    split at h
+    · cases h; exact .inr (.inl rfl)
+    · exact .inl (il h)
+    · exact .inr (.inr (ir h))
+
 theorem lookup_mem_entries {m : CerbTags.TagDefsMap} {t : sym} {v : Entry} (h : lookup m t = some v) :
     v ∈ entries m := by
-  unfold lookup at h
-  cases hf : lookupEntry m t with
-  | none => rw [hf] at h; cases h
-  | some p =>
-    rw [hf] at h
-    simp only [Option.map_some, Option.some.injEq] at h
-    subst h
-    exact List.mem_map.mpr ⟨p, List.mem_of_find?_eq_some hf, rfl⟩
+  obtain ⟨kv, hk, hv⟩ := Option.map_eq_some_iff.mp h
+  refine List.mem_map.mpr ⟨kv, ?_, hv⟩
+  cases m with
+  | empty => cases hk
+  | mk cmp tree => exact lookupNode_mem (cmp := cmp) (t := t) (tree := tree) hk
+
+private theorem sum_bindings (tree : Pmap sym Entry) :
+    ((Pmap.bindings tree).map (fun p => defSize p.2.2 + 2)).sum = pmapWeight tree := by
+  induction tree with
+  | Empty => rfl
+  | Node l k v r n il ir =>
+    rw [bindings_node, List.map_append, List.sum_append, il, List.map_cons, List.sum_cons, ir,
+      pmapWeight, ← Nat.add_assoc]
 
 theorem sum_entries (m : CerbTags.TagDefsMap) :
     ((entries m).map (fun v : Entry => defSize v.2 + 2)).sum = defsWeight m := by
-  simp only [entries, defsWeight, List.map_map, Function.comp_def]
+  simp only [entries, fmapElements, List.map_map, Function.comp_def]
+  exact sum_bindings m.rep
 
 theorem W_le_defsWeight (m : CerbTags.TagDefsMap) (R : Entry → Nat) (v : Entry) :
     W R (entries m) v ≤ defsWeight m := by
@@ -618,6 +662,19 @@ theorem tp_le (ambient tagDefs : CerbTags.TagDefsMap) (R : Entry → Nat) (L : L
 theorem pot_le (ambient tagDefs : CerbTags.TagDefsMap) (R : Entry → Nat) (L : List Entry) (bound : Nat)
     (hW : ∀ v, W R L v ≤ bound) (ty : ctype) : pot ambient tagDefs R L ty ≤ ctype.lemSize ty + bound := by
   unfold pot; have := tp_le ambient tagDefs R L bound hW ty; omega
+
+/-- The wrapper can omit the environment exactly when no by-value tag
+    can contribute to the potential. -/
+theorem pot_lt_envBound (m : CerbTags.TagDefsMap) (R : Entry → Nat) (ty : ctype) :
+    pot m m R (entries m) ty + 1 ≤ envBound m ty := by
+  unfold pot envBound
+  refine Nat.add_le_add (Nat.add_le_add (Nat.le_refl _) ?_) (Nat.le_refl _)
+  rcases tp_spec m m R (entries m) ty with hz | ⟨t, ht, v, _, hv⟩
+  · rw [hz]; exact Nat.zero_le _
+  · rw [hv]
+    cases he : refsOf ty with
+    | nil => simp [he] at ht
+    | cons => exact W_le_defsWeight m R v
 
 theorem alignPot_le_size (ambient tagDefs : CerbTags.TagDefsMap) (R : Entry → Nat) (L : List Entry) (bound : Nat)
     (hW : ∀ v, W R L v ≤ bound) (al : Option alignment) :
@@ -701,22 +758,20 @@ theorem alignofCtype_measure_sufficient (enumDefs : CerberusImpl.EnumDefs) (ambi
     (lemMeasureLe : CerbTagsWf.envBound ambient cty ≤ lemFuel) :
     alignofCtype_lemFuel lemFuel enumDefs ambient ambient cty = alignofCtype enumDefs ambient cty := by
   obtain ⟨R, hR⟩ := lemHyp
-  have hW := W_le_defsWeight ambient R
-  have hp := pot_le ambient ambient R (entries ambient) _ hW cty
+  have hp := pot_lt_envBound ambient R cty
   have h := (layout_stable_aux enumDefs ambient ambient R (entries ambient) hR (fun _ _ h => lookup_mem_entries h)
     (fun _ _ h => lookup_mem_entries h) (pot ambient ambient R (entries ambient) cty)).1
-  exact h cty lemFuel (envBound ambient cty) (Nat.le_refl _) (by unfold envBound at lemMeasureLe; omega) (by unfold envBound; omega)
+  exact h cty lemFuel (envBound ambient cty) (Nat.le_refl _) (by omega) (by omega)
 
 theorem sizeofCtype_measure_sufficient (enumDefs : CerberusImpl.EnumDefs) (ambient : CerbTags.TagDefsMap) (cty : ctype)
     (lemHyp : CerbTagsWf.Acyclic ambient) (lemFuel : Nat)
     (lemMeasureLe : CerbTagsWf.envBound ambient cty ≤ lemFuel) :
     sizeofCtype_lemFuel lemFuel enumDefs ambient ambient cty = sizeofCtype enumDefs ambient cty := by
   obtain ⟨R, hR⟩ := lemHyp
-  have hW := W_le_defsWeight ambient R
-  have hp := pot_le ambient ambient R (entries ambient) _ hW cty
+  have hp := pot_lt_envBound ambient R cty
   have h := (layout_stable_aux enumDefs ambient ambient R (entries ambient) hR (fun _ _ h => lookup_mem_entries h)
     (fun _ _ h => lookup_mem_entries h) (pot ambient ambient R (entries ambient) cty + 1)).2.1
-  exact h cty lemFuel (envBound ambient cty) (Nat.le_refl _) (by unfold envBound at lemMeasureLe; omega) (by unfold envBound; omega)
+  exact h cty lemFuel (envBound ambient cty) (Nat.le_refl _) (by omega) (by omega)
 
 theorem memberAlign_measure_sufficient (enumDefs : CerberusImpl.EnumDefs) (ambient : CerbTags.TagDefsMap) (alignOpt : Option alignment) (ty : ctype)
     (lemHyp : CerbTagsWf.Acyclic ambient) (lemFuel : Nat)
@@ -754,7 +809,7 @@ theorem offsetsof_measure_sufficient (enumDefs : CerberusImpl.EnumDefs) (ambient
   have hLU : ∀ t v, lookup ambient t = some v → v ∈ entries ambient ++ entries tagDefs :=
     fun _ _ h => List.mem_append.mpr (Or.inl (lookup_mem_entries h))
   have hp : oPot ambient tagDefs R (entries ambient ++ entries tagDefs) tagSym ignoreFlexible ≤ offsetsofBound ambient tagDefs := by
-    unfold offsetsofBound
+    simp only [offsetsofBound]
     rcases hl : lookup tagDefs tagSym with _ | ⟨l, d⟩
     · rw [oPot_of_none ambient tagDefs R _ hl]; omega
     · cases d with

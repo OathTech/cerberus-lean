@@ -1,4 +1,5 @@
 import CerberusImpl
+import CerbUtils
 import Implementation
 import Lean.Elab.Command
 
@@ -43,6 +44,46 @@ def eS : CerberusImpl.EnumDefs := Lem_Map.fromList [(s, .Signed .Int_)]
 example : CerberusImpl.normalise_integerType eU t (.Enum0 s) = .Unsigned .Int_ := rfl
 example : CerberusImpl.normalise_integerType eS t (.Enum0 s) = .Signed .Int_ := rfl
 example : CerberusImpl.lookupEnum eU s = .Unsigned .Int_ := rfl
+-- Tag and enum maps use the digest and number for equality. In particular
+-- a probe spelled differently must find the stored key (including its original
+-- description), and the same number in another translation unit must miss.
+example : CerberusImpl.lookupEnum eU (Symbol "d" 7 (SD_Id "alias")) = .Unsigned .Int_ := rfl
+
+private def tagEntry : CerbTagsWf.Entry := (CerbLocation.unknown, UnionDef [])
+private def layoutTags : CerbTags.TagDefsMap := Lem_Map.fromList
+  [(s, tagEntry), (Symbol "d" 3 SD_None, tagEntry), (Symbol "d" 9 SD_None, tagEntry)]
+
+example : CerbTagsWf.lookupEntry layoutTags (Symbol "d" 7 (SD_Id "alias")) =
+    some (s, tagEntry) := rfl
+example : CerbTagsWf.lookup layoutTags (Symbol "d" 3 (SD_Id "left")) = some tagEntry := rfl
+example : CerbTagsWf.lookup layoutTags (Symbol "d" 9 (SD_Id "right")) = some tagEntry := rfl
+example : CerbTagsWf.lookup layoutTags (Symbol "e" 7 SD_None) = none := rfl
+example : CerbTagsWf.lookup layoutTags (Symbol "d" 8 SD_None) = none := rfl
+
+-- The driver filters all tag keys in map order, including when several
+-- match. The linker tests visibility domains in both overlap directions.
+example : CerbUtils.matchingKeys (fun _ => true) layoutTags =
+    [Symbol "d" 3 SD_None, s, Symbol "d" 9 SD_None] := rfl
+example : CerbUtils.matchingKeys (fun _ => false) layoutTags = [] := rfl
+example : CerbUtils.matchingKeys (fun k => symbol_compare k s != .EQ) layoutTags =
+    [Symbol "d" 3 SD_None, Symbol "d" 9 SD_None] := rfl
+
+private def visible (keys : List Nat) : Fmap Nat Unit :=
+  keys.foldl (fun m k => fmapAddBy defaultCompare k () m) fmapEmpty
+
+example : CerbUtils.disjointDomains (visible [2, 4]) (visible [3, 5, 1]) = true := rfl
+example : CerbUtils.disjointDomains (visible [3]) (visible []) = true := rfl
+example : CerbUtils.disjointDomains (visible []) (visible [3]) = true := rfl
+example : CerbUtils.disjointDomains (visible [2, 1]) (visible [3, 4, 1]) = false := rfl
+example : CerbUtils.disjointDomains (visible [3, 4, 1]) (visible [2, 1]) = false := rfl
+
+-- Even an arbitrary ambient table is definitionally irrelevant to the
+-- measure for an array of pointers. A by-value union still pays its weight.
+example (m : CerbTags.TagDefsMap) (target : ctype) :
+    let ty := Ctype [] (.Array0 (Ctype [] (.Pointer no_qualifiers target)) (some 2))
+    CerbTagsWf.envBound m ty = ctype.lemSize ty + 1 := rfl
+example : CerbTagsWf.envBound layoutTags (Ctype [] (.Union0 s)) = 9 := rfl
+
 example : CerberusImpl.resolveEnum eU (.Enum0 s) = .Unsigned .Int_ := rfl
 example : CerberusImpl.resolveEnum eU (.Signed .Long) = .Signed .Long := rfl
 

@@ -266,7 +266,7 @@ theorem reconstructValueAbst_stable_aux [CerberusImpl.ImplProfile] [CerbGlobal.S
         obtain ⟨s, v⟩ := p
         have hl : lookup ambient t = some v := lookup_of_entry heq
         have hb : offsetsofBound ambient ambient = (defsWeight ambient + defsWeight ambient + defsWeight ambient + 1) + 2 := by
-          unfold offsetsofBound; omega
+          simp only [offsetsofBound]
         have hoffs := offsetsof_types (defsWeight ambient + defsWeight ambient + defsWeight ambient + 1) enumDefs ambient ambient t true v hl
         have h2 := pot_struct ambient ambient R (entries ambient) an t v hl
         to_congr
@@ -276,7 +276,7 @@ theorem reconstructValueAbst_stable_aux [CerberusImpl.ImplProfile] [CerbGlobal.S
           obtain ⟨ident, membTy, off⟩ := memb
           dsimp only
           have hm : (ident, membTy, off) ∈ (offsetsof_lemFuel ((defsWeight ambient + defsWeight ambient + defsWeight ambient + 1) + 2) enumDefs ambient ambient t true).1 := by
-            unfold offsetsof at hmemb; rw [hb] at hmemb; exact hmemb
+            unfold offsetsofIn offsetsof at hmemb; rw [hb] at hmemb; exact hmemb
           have hty := hoffs _ hm
           have h1 := pot_member ambient ambient R (entries ambient) hR hLS hLS (Or.inl hl) hty
           rw [key _ _ _ membTy _ (by simp only at h1; omega)]
@@ -316,10 +316,9 @@ theorem reconstructValueAbst_measure_sufficient [CerberusImpl.ImplProfile] [Cerb
     reconstructValueAbst_lemFuel lemFuel enumDefs ambient findOverlapping unionmap funptrmap addr ty bytes =
       reconstructValueAbst enumDefs ambient findOverlapping unionmap funptrmap addr ty bytes := by
   obtain ⟨R, hR⟩ := lemHyp
-  have hW := W_le_defsWeight ambient R
-  have hp := pot_le ambient ambient R (entries ambient) _ hW ty
+  have hp := pot_lt_envBound ambient R ty
   exact reconstructValueAbst_stable_aux enumDefs ambient findOverlapping R hR (pot ambient ambient R (entries ambient) ty) unionmap funptrmap addr ty bytes
-    lemFuel (envBound ambient ty) (Nat.le_refl _) (by unfold envBound at lemMeasureLe; omega) (by unfold envBound; omega)
+    lemFuel (envBound ambient ty) (Nat.le_refl _) (by omega) (by omega)
 
 /-- THE OBLIGATION of the default-mode compatibility wrapper (statement
     unchanged since the C4 slice): since PNVI arc S2 `reconstructValue_lemFuel` /

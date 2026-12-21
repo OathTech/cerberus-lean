@@ -12,7 +12,8 @@
   comparison; a hop on a pair already in the list returns `true` (C11 §6.2.7#1's
   "assumed compatible" reading), so every hop adds a pair not yet present.
 
-  THE BOUND, one Nat per entry, computed by the fuel-free wrappers:
+  THE DECREASING BOUND, used in the proof. The wrappers compute a linear-time
+  upper bound on it (the entry fuels below), without constructing pairs:
 
     auxGeneral (t1,t2,A) (qs1,ty1) (qs2,ty2)
       = count * weight + lemSize ty1 + lemSize ty2 + 1
@@ -39,10 +40,9 @@
   THE CHEAP PATH (the eager-measure lesson, docs/2026-09-07_fuel-measure-cost-record.md):
   `Ctype_aux.are_compatible` runs on every struct-valued store (core_aux.lem:200),
   with two `Struct` types that in a single translation unit satisfy
-  `from_same_translation_unit` and return after one digest comparison. `auxBound`
-  therefore returns the constant 1 in that case (sufficient: the arm makes no
-  recursive call) and evaluates the table-traversing `auxGeneral` only on the
-  cross-TU path.
+  `from_same_translation_unit` and return after one digest comparison. Both `auxBound` and `auxFuel`
+  therefore return the constant 1 in that case (sufficient: the arm makes no
+  recursive call) and skip the table traversal.
 
   EQUALITY NOTE: the block tests membership with `Lem_List.elem`, i.e. the model's
   `Eq0 sym` instance (symbol.lem `symbolEqual`: digest and number, description
@@ -166,12 +166,11 @@ def sameTuTags : ctype → ctype → Bool
   | .Ctype _ (.Union0 a), .Ctype _ (.Union0 b) => from_same_translation_unit a b
   | _, _ => false
 
-/-- THE MEASURE of `are_compatible_aux` (named by the `fuel_measure` declare in
-    ctype_aux.lem; the generated binders are `p p0 p1`). -/
+/-- Decreasing potential for `are_compatible_aux`. -/
 def auxBound (p : Env) (p0 p1 : qualifiers × ctype) : Nat :=
   if sameTuTags p0.2 p1.2 then 1 else auxGeneral p p0 p1
 
-/-- THE MEASURE of `are_compatible_params_aux` (binders `env1 lemTail`; `lemTail` is
+/-- Decreasing potential for `are_compatible_params_aux` (binders `env1 lemTail`; `lemTail` is
     the hoisted `function` scrutinee, the pair of parameter lists). -/
 def paramsAuxBound (env1 : Env) (lemTail : List Param × List Param) : Nat :=
   match env1 with
@@ -179,10 +178,82 @@ def paramsAuxBound (env1 : Env) (lemTail : List Param × List Param) : Nat :=
     count t1 t2 A (tagsInParams lemTail.1) (tagsInParams lemTail.2) * weight t1 t2
       + ctype_.lemSize_aux1 lemTail.1 + ctype_.lemSize_aux1 lemTail.2 + 1
 
-/-- THE MEASURE of `are_compatible_params` (binders `env1 params1 params2`): it calls
+/-- Decreasing potential for `are_compatible_params` (binders `env1 params1 params2`): it calls
     the aux at fuel − 1 on the same lists. -/
 def paramsBound (env1 : Env) (params1 params2 : List Param) : Nat :=
   paramsAuxBound env1 (params1, params2) + 1
+
+/-! ## Entry fuel
+
+The recursive workers decrement their fuel directly. Only the wrappers
+need to calculate a starting value. Bound the number of unassumed pairs
+by the product of the occurrence counts, and each missing count by the
+length of its input. This also covers nonempty assumption lists. -/
+
+/-- Count tag occurrences in place, without concatenating the two subtrees. -/
+def pmapTagCount : Pmap sym (CerbLocation.Loc × tag_definition) → Nat
+  | .Empty => 0
+  | .Node l _ (_, d) r _ => pmapTagCount l + (defTags d).length + pmapTagCount r
+
+def hopBudget (t1 t2 : Table) (tags1 tags2 : List sym) : Nat :=
+  (pmapTagCount t1.rep * pmapTagCount t2.rep + tags1.length + tags2.length) * weight t1 t2
+
+def auxFuel (env : Env) (x y : qualifiers × ctype) : Nat :=
+  if sameTuTags x.2 y.2 then 1 else
+    hopBudget env.1 env.2.1 (tagsIn x.2) (tagsIn y.2) + ctype.lemSize x.2 + ctype.lemSize y.2 + 1
+
+def paramsAuxFuel (env : Env) (ps : List Param × List Param) : Nat :=
+  hopBudget env.1 env.2.1 (tagsInParams ps.1) (tagsInParams ps.2) +
+    ctype_.lemSize_aux1 ps.1 + ctype_.lemSize_aux1 ps.2 + 1
+
+def paramsFuel (env : Env) (xs ys : List Param) : Nat :=
+  paramsAuxFuel env (xs, ys) + 1
+
+theorem length_pmapTags (t : Pmap sym (CerbLocation.Loc × tag_definition)) :
+    (pmapTags t).length = pmapTagCount t := by
+  induction t with
+  | Empty => rfl
+  | Node l k v r n il ir =>
+    obtain ⟨_, d⟩ := v
+    simp only [pmapTags, List.length_append, il, ir, pmapTagCount]
+
+private theorem length_pairs (xs ys : List sym) :
+    (pairs xs ys).length = xs.length * ys.length := by
+  unfold pairs
+  induction xs with
+  | nil => simp
+  | cons x xs ih =>
+    rw [List.flatMap_cons, List.length_append, List.length_map, ih, List.length_cons,
+      Nat.succ_mul, Nat.add_comm]
+
+theorem count_weight_le (t1 t2 : Table) (A : List (sym × sym)) (xs ys : List sym) :
+    count t1 t2 A xs ys * weight t1 t2 ≤ hopBudget t1 t2 xs ys := by
+  have hp : hops t1 t2 A ≤ pmapTagCount t1.rep * pmapTagCount t2.rep := by
+    rw [← length_pmapTags, ← length_pmapTags, ← length_pairs]
+    exact List.length_filter_le _ _
+  exact Nat.mul_le_mul_right _ (Nat.add_le_add (Nat.add_le_add hp
+    (List.length_filter_le _ _)) (List.length_filter_le _ _))
+
+theorem auxBound_le_fuel (env : Env) (x y : qualifiers × ctype) :
+    auxBound env x y ≤ auxFuel env x y := by
+  obtain ⟨t1, t2, A⟩ := env
+  unfold auxBound auxFuel
+  split
+  · exact Nat.le_refl _
+  · simp only [auxGeneral]
+    have := count_weight_le t1 t2 A (tagsIn x.2) (tagsIn y.2)
+    omega
+
+theorem paramsAuxBound_le_fuel (env : Env) (ps : List Param × List Param) :
+    paramsAuxBound env ps ≤ paramsAuxFuel env ps := by
+  obtain ⟨t1, t2, A⟩ := env
+  simp only [paramsAuxBound, paramsAuxFuel]
+  have := count_weight_le t1 t2 A (tagsInParams ps.1) (tagsInParams ps.2)
+  omega
+
+theorem paramsBound_le_fuel (env : Env) (xs ys : List Param) :
+    paramsBound env xs ys ≤ paramsFuel env xs ys :=
+  Nat.add_le_add (paramsAuxBound_le_fuel env (xs, ys)) (Nat.le_refl _)
 
 /-! ## Positivity -/
 

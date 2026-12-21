@@ -273,8 +273,14 @@ let merge_globs gs1 gs2 def_tents =
   List.foldl (fun acc g -> list_remove_assoc g acc) (List.reverse ordered_gs)
     (List.map fst def_tents)
 
+(* In link, m1 is the next unit and m2 is the accumulated map.
+   Use the same keys and reject any overlap before doing the union. *)
+let inline disjoint_domains m1 m2 =
+  Set.null (Set.intersection (Map.domain m1) (Map.domain m2))
+declare lean target_rep function disjoint_domains = `CerbUtils.disjointDomains`
+
 let safe_map_union m1 m2 =
-  if Set.null (Set.intersection (Map.domain m1) (Map.domain m2)) then 
+  if disjoint_domains m1 m2 then
     m1 union m2
   else
     Assert_extra.failwith "safe_map_union: maps are not disjoint"

@@ -74,12 +74,24 @@ namespace CerbTagsWf
 /-- A stored tag-environment entry: what a lookup returns. -/
 abbrev Entry := CerbLocation.Loc × tag_definition
 
-/-- THE lookup of the layout oracle (CerbMem.lean, every tag arm):
-    `(fmapElements m).find? (fun (s, _) => symbolEquality s tag)`, the entry
-    only. `symbolEquality` is digest+nat, description-INSENSITIVE (OCaml's
-    `symbol_compare`/Pmap key order, symbol.lem), NOT the derived BEq. -/
+/-- Pmap.find? with the stored key retained. The generated tag tables
+    capture the symbol order (digest and number, ignoring the description),
+    as does OCaml's Pmap.find. Return the stored representative even when
+    the query spells that symbol differently. -/
+def lookupNode (cmp : sym → sym → LemOrdering) (tag : sym) :
+    Pmap sym Entry → Option (sym × Entry)
+  | .Empty => none
+  | .Node l key v r _ =>
+    match cmp tag key with
+    | .EQ => some (key, v)
+    | .LT => lookupNode cmp tag l
+    | .GT => lookupNode cmp tag r
+
+/-- Look up a layout entry without enumerating the map's bindings. -/
 def lookupEntry (m : CerbTags.TagDefsMap) (tag : sym) : Option (sym × Entry) :=
-  (fmapElements m).find? (fun (s, _) => symbolEquality s tag)
+  match m with
+  | .empty => none
+  | .mk cmp t => lookupNode cmp tag t
 
 /-- The entry a tag resolves to (the key dropped). -/
 def lookup (m : CerbTags.TagDefsMap) (tag : sym) : Option Entry :=
@@ -175,13 +187,20 @@ theorem Acyclic.pair {m : CerbTags.TagDefsMap} (h : Acyclic m) : AcyclicPair m m
     every type it makes the recursion enter. -/
 def defSize (d : tag_definition) : Nat := ((memberTypes d).map ctype.lemSize).sum
 
-/-- The whole environment's weight: every entry's `defSize` plus the two
-    frames a hop into it costs. -/
-def defsWeight (m : CerbTags.TagDefsMap) : Nat :=
-  ((fmapElements m).map (fun p => defSize p.2.2 + 2)).sum
+/-- Sum over the tree directly. The proof of sum_entries relates this
+    to the old sum over the list of every binding. -/
+def pmapWeight : Pmap sym Entry → Nat
+  | .Empty => 0
+  | .Node l _ v r _ => pmapWeight l + (defSize v.2 + 2) + pmapWeight r
 
-/-- Measure of `sizeofCtype m ty`, `alignofCtype m ty` and `reconstructValue m … ty …`. -/
-def envBound (m : CerbTags.TagDefsMap) (ty : ctype) : Nat := ctype.lemSize ty + defsWeight m + 1
+/-- Each definition contributes its structural size and two hop frames. -/
+def defsWeight (m : CerbTags.TagDefsMap) : Nat := pmapWeight m.rep
+
+/-- Measure for sizeof, alignof and reconstruction. Without a by-value
+    reference no hop can occur (tp_spec), so ordinary scalar, pointer and
+    scalar-array accesses need no tag-table traversal. -/
+def envBound (m : CerbTags.TagDefsMap) (ty : ctype) : Nat :=
+  ctype.lemSize ty + (if (refsOf ty).isEmpty then 0 else defsWeight m) + 1
 
 /-- The structural size an `_Alignas` override adds (its type, if a type). -/
 def alignSize (al : Option alignment) : Nat := ((alignTypes al).map ctype.lemSize).sum
@@ -200,7 +219,8 @@ def membersBound (m : CerbTags.TagDefsMap) (members : List Member) : Nat :=
 
 /-- Measure of `offsetsof ambient tagDefs tag _`: the struct's members come
     from `tagDefs` (bounded by its weight once more), the hops below read both. -/
-def offsetsofBound (ambient tagDefs : CerbTags.TagDefsMap) : Nat :=
-  defsWeight ambient + defsWeight tagDefs + defsWeight tagDefs + 3
+@[inline] def offsetsofBound (ambient tagDefs : CerbTags.TagDefsMap) : Nat :=
+  let w := defsWeight tagDefs
+  defsWeight ambient + w + w + 3
 
 end CerbTagsWf

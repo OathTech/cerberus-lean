@@ -409,7 +409,9 @@ Nothing else.
   files), -05, -06, -07 (`tests/pnvi_refusals/`); the others by compile-time pins
   (`test/Unit/PnviArmsTest.lean`); reach: -01b/-02/-04 (unreachable by invariant) and -03
   (UNKNOWN) are the failure-reach register's reviewed rows, while -08 and -10 are MONADIC
-  sites (`pnviRefuseM`) outside that pure-site census — their reach is UNREVIEWED.
+  sites (`pnviRefuseM`). Their individual reach is UNREVIEWED. The pure message leaf
+  `CerbMem.refusalMessageKill` is shared with the reachable formatter and memory
+  refusals. Its register row makes no claim that either PNVI arm is reached.
   **Default path unchanged** (design §H, §H.1): the (A)/(B)/(C)-shaped upstream sites that are
   ALSO on the default path stay exactly as before (mirrored fail-stops / kill-without-print),
   including `eff_array_shift_ptrval`'s `PVfunction` arm — R-PNVI-09, reclassified a

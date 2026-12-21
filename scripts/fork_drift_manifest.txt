@@ -277,6 +277,18 @@
 # tools/check_driver_fresh.sh 50ad2019... -> c5a9b4bb...;
 # tools/check_handwritten_sync.sh 98b24dd3... -> feba7abe...;
 # tools/check_lem_sync.sh e05d28dd... -> b15d679a....
+# [AGENT 2026-12-21] Customer 4, 7 and 12. Lean-only compatibility
+# bounds, formatter refusals and map operations. No --refresh. Compared
+# all 86 generated OCaml files against bfba90458 at the same Lem pin:
+# 84 byte-identical. core_linking.ml loses one trailing space. In driver.ml
+# the identical dom and res lets now scope over the scrutinee Pset.elements
+# res only. No match arm uses either name. No OCaml behaviour change.
+# frontend/model/ctype_aux.lem d7e2ece8... -> d6a3a25c...
+# frontend/model/formatted.lem 95ea9eee... -> 19f79a4f...
+# frontend/model/core_linking.lem f68ff46b... -> 850b962d...
+# frontend/model/driver.lem 60003f6d... -> f006f54b...
+# core_linking.ml aae2f729... -> a6d357b9...
+# driver.ml 28a7dd7f... -> a9152d38...
 [meta]
 merge-base=c3ff8c53f05982745f9b3a10b3d05442e214bcb5
 lem-pin=2220010bc25f0c5682d8200f016e786ee66d65c6
@@ -423,7 +435,7 @@ util/cerb_location.ml
 100644 bf183f3dc55fb5d962089cba9ebc82485a204d34958de5381cf784e155935504 frontend/model/core.lem
 100644 dee01667c7056938400f1ce4befd199b8f2c5bcdef6ae34fa59ae8a80558af37 frontend/model/core_aux.lem
 100644 f1d4a618bd0b38b2152d827e5c3962831e198137c7faedbf16e5b60ae83197f2 frontend/model/core_eval.lem
-100644 f68ff46b87eba5e8c827d3c8d1c6ffc92326b80175749a34a67ac2fad4be0d31 frontend/model/core_linking.lem
+100644 850b962d8df949fdec93af1781d03fe41797a7fe1e6a24c2bed2b485ad6a5ffe frontend/model/core_linking.lem
 100644 d909e2338157a6d9903abd9e608e87345aa9a68cf1611d07d8327b30fce8719a frontend/model/core_reduction.lem
 100644 0630b14d31c11aa34ff2765ac1810d80aeadc02d4497ba80af0eb348bfff1db2 frontend/model/core_rewrite.lem
 100644 5f48b77c80e37636b9baa20ab3ebe93f606740c5d7510fa4404109b875d29571 frontend/model/core_rewrite2.lem
@@ -431,16 +443,16 @@ util/cerb_location.ml
 100644 32f4c87c8a09bc7e3f4b753fadd791b88ca558acbc34cfca6a3f0b49009ca6e7 frontend/model/core_run_aux.lem
 100644 23894d6a880981f57c9425c8a26c369c3bf6350271227386c07a533b13bcccbe frontend/model/core_typing.lem
 100644 9f9d6682fd171d97e1dc5e7b5b082da9b1e7ef78d69c5e31a08a3be9e736fe3a frontend/model/ctype.lem
-100644 d7e2ece8db3097af54ddb846ce20907a15e5c905f610df014ae6ffcb197b48c7 frontend/model/ctype_aux.lem
+100644 d6a3a25c64ae3c8806be11c5cbd8faa32dc905ab5ad49a6f7f5134079832f760 frontend/model/ctype_aux.lem
 100644 02178e49fd9acc0f84ae2a15b72a6454a1689f7024f172c1eda4d85b96327965 frontend/model/debug.lem
 100644 d0e97e83c625e55cb2554869a40488e22925b2288d42880c01dc04adfc2d5532 frontend/model/decode.lem
 100644 d8e4c4453502b6c71ffe35a518157f1653b22f0fc0685f481de4cbc4741d49a8 frontend/model/defacto_memory.lem
 100644 6b0b21a89f667513555fe8f3edaa26d67a9c0946df9ddcc7dde5ea75e322477a frontend/model/defacto_memory_aux.lem
 100644 c787451bc6aa2c5bf088d1acb0483b4c3be9fade6d889942cc91f5c4d93c03ae frontend/model/defacto_memory_types.lem
 100644 2d9cca04dcbfe7abcdf39765a7b0c10f44d5a2d72ddb4f2fb39f3a625c0b5f81 frontend/model/desugaring_init.lem
-100644 60003f6ddfa1bdb98bf7f173dd6b052c5e0032ecf48124e603fd079de5907950 frontend/model/driver.lem
+100644 f006f54b4a15049f2c469c73b5fd5059bb3087b4a29451bced45ddade32797ce frontend/model/driver.lem
 100644 fef63c6ce9047d1a714882f93f5e5b8ea40bec483e9929cafdb9a8e8e0ab6062 frontend/model/float.lem
-100644 95ea9eee4ffe4a115587da48ab54a2dd578039d7cc9b31f311eff5367bf479c6 frontend/model/formatted.lem
+100644 19f79a4f541baa79cfb41333b3c9041a268646ddb153b5b7c786de249f5f9135 frontend/model/formatted.lem
 100644 5079002023f7e22633acbd6b112f99213227475c4d19d3b1859ea388b322de80 frontend/model/fs.lem
 100644 c536bc19c689f1403e8296152886d948fcf66ce84cbccf56bf7b4e28216634c1 frontend/model/global.lem
 100644 2cb19e9989030a5ede6c4eff3e62ff2611eb6ef6eb7f41c204b153db0c5db315 frontend/model/implementation.lem
@@ -510,14 +522,14 @@ c163f7e6814246fd451ba3d6e3169bc85f1a08da1f0ccf068b73e865d742e385 cabs_to_ail.ml
 2aa6b9549f463fc3959e16400413602e7e75eedad4fe7946bc162edb8b896d0e constraint.ml
 efe1a293fdf87eb7a264b3d5a2705d9f9421115f9137772c0b6a539a5049b8fb core.ml
 5a20bc6b1e3e4cd9af04c1316e4a2b8354ccfab68e2fea3561acfd7cdfb3a093 core_aux.ml
-aae2f7294241e5b942c4d2f9a0b847dd72570a72037590b9df577586b23758d4 core_linking.ml
+a6d357b94d327511a30455cdffe527ee8daa8c3472733579db26816c5725612b core_linking.ml
 bad2eba7e2838b9a7c224bbbd2b1569ecf9f93a09760630a57f751539ee37e47 core_reduction.ml
 d9fb64b8e630459b702f48590327ba060b9883f2e8dcb8aee2a4b6973117977c core_run.ml
 b9f1e58c1d52cd0680a56e7dcd4e3d8e5d2eadbe1d1575f4ad0442d3efd2b3a5 core_run_aux.ml
 269c3ff7598827ddfbdcd8cf564da8ba826986b4ae925516eec158398347f374 core_typing.ml
 977ee22d68c7527e500476404f5803db39a2ef2072ef9e9e34e57435c68bfd7a ctype_aux.ml
 ec7df37dbaf284dda0e03eb6a5641b10175d2c3c6cb42207002b167c9ba2fe88 desugaring_init.ml
-28a7dd7fed988095fd8d32585e9c1871fdf9ecbfa835fea21dc554e0d21cbf40 driver.ml
+a9152d3844113eb5f2bab0aa41ffefa3082516cc2ea687f4fac9948ed95066db driver.ml
 64c2f57e5a13bb5b23043c6cc88f70b219add778f15454c8bdc9ac79d964ff4a formatted.ml
 9dc6a079ae4b2773c177f599f9471014e1b3868883939bdc73365a4d7d056b75 genTyping.ml
 fe79f83fe9ae4b52448fa88935cf88df2a4d8e5b3b01b599f3e6585b5fd578e3 implementation.ml

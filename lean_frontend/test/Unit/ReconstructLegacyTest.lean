@@ -654,7 +654,7 @@ theorem reconstructValueAbst_default_snd_eq_legacy [CerberusImpl.ImplProfile] (f
       cases CerbTagsWf.lookupEntry ambient t with
       | none => rfl
       | some e =>
-        simp only []
+        simp only [offsetsofIn]
         cases offsetsof enumDefs ambient ambient t true with
         | mk offs x =>
           simp only []

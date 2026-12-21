@@ -32,7 +32,7 @@ def checks (fuel : Nat) : List (String × Bool) := Id.run do
   let st : MemState := { st0 with
     allocations := st0.allocations.insert 7 alloc
     lastUsed := some 99 }
-  let dead := { st with deadAllocations := [7], dynamicAddrs := [100] }
+  let dead := { st with deadAllocations := {7}, dynamicAddrs := [100] }
   let va := { st with varargs := [(4, (1, []))] }
   let memcmpStop := memcmpM fmapEmpty tags loc ptr ptr (iv 1)
   let cmpMsg := (CerbStop.render (.upstreamCrash (CerbStopSites.memcmpByte "Concrete.memcmp: non-integer byte (impl_mem.ml:2658-2659 assert false)")))

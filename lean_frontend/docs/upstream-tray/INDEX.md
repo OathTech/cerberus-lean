@@ -236,6 +236,8 @@ observed by running the report's reproducers on the fork's engines and on pristi
 | [101-limit-macros-unusable-in-if.md](101-limit-macros-unusable-in-if.md) | semantics | unchanged † | Draft (2026-11-22, found by the pre-merge review of the implementation-profile slice: the `<limits.h>` macros expand to `__cerbvar_*` identifiers, so `#if CHAR_MIN < 0`, `#if INT_MAX > 32767` and the like evaluate them as 0; C17 5.2.4.2.1#1 requires them usable in `#if`; measured on un-forked upstream 2026-11-22) | No submission recorded |
 | [102-wide-character-constant-wrapped-as-plain-char.md](102-wide-character-constant-wrapped-as-plain-char.md) | semantics | unchanged † | Draft (2026-11-22, the same review: a prefixed character constant is decoded and wrapped as a plain `char` constant, so `L'\xff' == 255` is false; measured on un-forked upstream 2026-11-22) | No submission recorded |
 | [103-strncmp-compares-as-plain-char.md](103-strncmp-compares-as-plain-char.md) | semantics | unchanged † | Draft (2026-11-22, the same review: `strncmp` returns the difference of plain `char` values where C17 7.24.4#1 says `unsigned char`, so `strncmp("\x80", "\x7f", 1) > 0` is false; `strcmp` beside it is right; measured on un-forked upstream 2026-11-22) | No submission recorded |
+| [105-compound-shift-count-width.md](105-compound-shift-count-width.md) | semantics | unchanged | Draft (2026-12-21, refinedc-lean, wider shift count admits undefined compound shifts on pristine and both fork engines) | No submission recorded |
+| [106-atomic-value-conversion.md](106-atomic-value-conversion.md) | robustness | unchanged | Draft (2026-12-21, refinedc-lean, atomic store and initializer assertion on pristine and both fork engines) | No submission recorded |
 | [lean4/01-stack-overflow-handler-deadlock.md](lean4/01-stack-overflow-handler-deadlock.md) | robustness | n/a | Draft | No submission recorded |
 | [lean4/02-nat-div-mod-literal-folding.md](lean4/02-nat-div-mod-literal-folding.md) | code | n/a | Draft | No submission recorded |
 | [lean4/03-float-tobits-canonicalizes-nan.md](lean4/03-float-tobits-canonicalizes-nan.md) | semantics | n/a | Draft | No submission recorded |
@@ -246,6 +248,8 @@ Per operator directive [USER, 2026-08-19]: every report carries a
 concrete proposed remedy and a classification (TRUE BUG / INTENDED GAP /
 UNCLEAR) with justification; this ranking puts true bugs first and
 questions last.
+
+Report 104 is on the parked `fix/const-array-decay` branch.
 
 ## Ranking (by upstream value)
 

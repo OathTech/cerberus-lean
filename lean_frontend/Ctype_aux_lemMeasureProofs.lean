@@ -4,14 +4,15 @@
   mutual block (are-compatible-assumed-set slice, 2026-09-10; Lean-only declares in
   frontend/model/ctype_aux.lem):
 
-    are_compatible_aux         = `CerbCtypeMeasure.auxBound p p0 p1`
-    are_compatible_params_aux  = `CerbCtypeMeasure.paramsAuxBound env1 lemTail`
-    are_compatible_params      = `CerbCtypeMeasure.paramsBound env1 params1 params2`
+    are_compatible_aux         = `CerbCtypeMeasure.auxFuel p p0 p1`
+    are_compatible_params_aux  = `CerbCtypeMeasure.paramsAuxFuel env1 lemTail`
+    are_compatible_params      = `CerbCtypeMeasure.paramsFuel env1 params1 params2`
 
   The block shares ONE fuel counter (lem demutualizes a mutual block over a single
   `lemFuel`, decremented at every hop), so each member's measure bounds the WHOLE
-  block's call depth from that entry: every cross-call strictly decreases the callee's
-  measure (CerbCtypeMeasure's `lt_*` lemmas). The measures are hypothesis-free.
+  block's call depth from that entry: the decreasing potentials
+  (CerbCtypeMeasure's `lt_*` lemmas) are bounded by the executable entry fuels.
+  The measures are hypothesis-free.
 
   Shape: the C2/C3 template — one joint stability statement for the three members by
   induction on a bound k (any two fuels at or above the measure agree), each worker
@@ -218,32 +219,35 @@ theorem stable_aux (enumDefs : Fmap sym integerType) (tagDefs : Fmap sym (CerbLo
 
 /-- THE OBLIGATION, exactly as Ctype_aux_auxiliary.lean states and delegates it. -/
 theorem are_compatible_aux_measure_sufficient (enumDefs : Fmap sym integerType) (tagDefs : Fmap sym (CerbLocation.Loc × tag_definition)) (p : Env) (p0 p1 : qualifiers × ctype) (lemFuel : Nat)
-    (lemMeasureLe : auxBound p p0 p1 ≤ lemFuel) :
+    (lemMeasureLe : auxFuel p p0 p1 ≤ lemFuel) :
     are_compatible_aux_lemFuel lemFuel enumDefs tagDefs p p0 p1 = are_compatible_aux enumDefs tagDefs p p0 p1 := by
+  have hb := auxBound_le_fuel p p0 p1
   obtain ⟨t1, t2, A⟩ := p
   obtain ⟨qs1, ty1⟩ := p0
   obtain ⟨qs2, ty2⟩ := p1
   exact (stable_aux enumDefs tagDefs (auxBound (t1, t2, A) (qs1, ty1) (qs2, ty2))).1 t1 t2 A qs1 qs2 ty1 ty2 lemFuel
-    (auxBound (t1, t2, A) (qs1, ty1) (qs2, ty2)) (Nat.le_refl _) lemMeasureLe (Nat.le_refl _)
+    (auxFuel (t1, t2, A) (qs1, ty1) (qs2, ty2)) (Nat.le_refl _) (Nat.le_trans hb lemMeasureLe) hb
 
 /-- THE OBLIGATION for the hoisted-tail member (`lemTail` = the pair of parameter lists). -/
 theorem are_compatible_params_aux0_measure_sufficient (enumDefs : Fmap sym integerType) (tagDefs : Fmap sym (CerbLocation.Loc × tag_definition)) (env1 : Env) (acc : Bool)
     (lemTail : List Param × List Param) (lemFuel : Nat)
-    (lemMeasureLe : paramsAuxBound env1 lemTail ≤ lemFuel) :
+    (lemMeasureLe : paramsAuxFuel env1 lemTail ≤ lemFuel) :
     are_compatible_params_aux0_lemFuel lemFuel enumDefs tagDefs env1 acc lemTail =
       are_compatible_params_aux0 enumDefs tagDefs env1 acc lemTail := by
+  have hb := paramsAuxBound_le_fuel env1 lemTail
   obtain ⟨t1, t2, A⟩ := env1
   obtain ⟨l1, l2⟩ := lemTail
   exact (stable_aux enumDefs tagDefs (paramsAuxBound (t1, t2, A) (l1, l2))).2.1 t1 t2 A acc l1 l2 lemFuel
-    (paramsAuxBound (t1, t2, A) (l1, l2)) (Nat.le_refl _) lemMeasureLe (Nat.le_refl _)
+    (paramsAuxFuel (t1, t2, A) (l1, l2)) (Nat.le_refl _) (Nat.le_trans hb lemMeasureLe) hb
 
 /-- THE OBLIGATION, exactly as Ctype_aux_auxiliary.lean states and delegates it. -/
 theorem are_compatible_params0_measure_sufficient (enumDefs : Fmap sym integerType) (tagDefs : Fmap sym (CerbLocation.Loc × tag_definition)) (env1 : Env) (params1 params2 : List Param)
-    (lemFuel : Nat) (lemMeasureLe : paramsBound env1 params1 params2 ≤ lemFuel) :
+    (lemFuel : Nat) (lemMeasureLe : paramsFuel env1 params1 params2 ≤ lemFuel) :
     are_compatible_params0_lemFuel lemFuel enumDefs tagDefs env1 params1 params2 =
       are_compatible_params0 enumDefs tagDefs env1 params1 params2 := by
+  have hb := paramsBound_le_fuel env1 params1 params2
   obtain ⟨t1, t2, A⟩ := env1
   exact (stable_aux enumDefs tagDefs (paramsBound (t1, t2, A) params1 params2)).2.2 t1 t2 A params1 params2 lemFuel
-    (paramsBound (t1, t2, A) params1 params2) (Nat.le_refl _) lemMeasureLe (Nat.le_refl _)
+    (paramsFuel (t1, t2, A) params1 params2) (Nat.le_refl _) (Nat.le_trans hb lemMeasureLe) hb
 
 end Ctype_aux_lemMeasureProofs

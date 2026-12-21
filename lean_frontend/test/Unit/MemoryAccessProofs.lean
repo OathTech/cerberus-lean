@@ -15,6 +15,17 @@ namespace MemoryAccessProofs
 open CerbMem CerbFail
 set_option autoImplicit true
 
+/-- For every history of kills, even with repeated ids, indexing it in the
+    order of insertion gives the same liveness test as the OCaml list. -/
+theorem dead_contains (ids : List StorageInstanceId) (k : StorageInstanceId) :
+    (ids.foldr (fun i s => s.insert i) (∅ : Std.TreeSet StorageInstanceId)).contains k =
+      ids.contains k := by
+  induction ids with
+  | nil => simp
+  | cons i ids ih =>
+    rw [List.foldr_cons, Std.TreeSet.contains_insert, ih, List.contains_cons]
+    rw [Std.LawfulBEqOrd.compare_beq_eq_beq, BEq.comm (a := i) (b := k)]
+
 theorem stop_recordAccess (l k t p a addr bs v locking s) :
     stopObserving (recordAccess l k t p a addr bs v locking s) = stopObserving s :=
   CerbMem.stopObserving_recordAccess l k t p a addr bs v locking s
@@ -90,6 +101,7 @@ theorem lift_returned_state (n : Nat) (get : st₂ → st₁) (put : st₂ → s
       put s (step m (get s)).2 :=
   CerbMem.liftND_returned_state n get put info err m s
 
+#print axioms dead_contains
 #print axioms load_erasure
 #print axioms store_erasure
 #print axioms lift_returned_state

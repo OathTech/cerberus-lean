@@ -1,5 +1,6 @@
 import CerbMem
 import CerbFailProofs
+import CerbND
 import Lean.Elab.Command
 
 /-! # PnviArmsTest — the PNVI-ae-udi arms and refusals of `CerbMem` (PNVI arc S3, 2026-10-07)
@@ -17,9 +18,8 @@ Two kinds of witness, both on small hand-built states:
   `diff_ptrval`'s collapse, load's expose-then-receipt — each with at least one control
   at the DEFAULT instance `⟨CerbGlobal.defaultSwitches⟩` showing the pre-S3 behaviour.
 * **Refusal pins** (compile time; the build is RED if one fails): each refusal reachable
-  by a closed term reduces, by `whnf`, to `failwithI (CerbStop.render (.refusal (pnviRefusal d)))` (or, for the two
-  refusals ascribed at the memory monad, R-PNVI-08 and R-PNVI-10, to an `ND` elimination stuck on
-  that leaf) whose detail `d`
+  by a closed term reduces to a refusal with an opaque message (for
+  R-PNVI-08 and R-PNVI-10, inside a killed memory step) whose detail `d`
   starts with its `R-PNVI-nn:` id — a refusal turned back into a mirror or a bare crash
   fails here (design §D.2 P7). The pure ones are also kernel `rfl` facts of the shape
   `… = failwithI (pnviRefusal _)`. A refusal aborts the process, so none is run.
@@ -109,10 +109,11 @@ def checks (fuel : Nat) : List (String × Bool) := Id.run do
   let r3d := step (pfi swDefault (.IV .Prov_none 108)) stE
   let stI := withIota stE [(0, .Double 0 1)]
   let rl := step (ld swAEUDI intTy (sym 0 108)) stI
-  let stK := { stI with deadAllocations := [0] }
+  let stK := { stI with deadAllocations := {0} }
   let mv7 := MemValue.MVinteger (.Signed .Int_) (.IV .Prov_none 7)
   let rs := step (storeM fmapEmpty tags tloc intTy false (sym 0 108) mv7) stI
   let rk := step (kl swAEUDI false (sym 0 108)) stI
+  let rkBoth := step (kl swAEUDI false (some_ 0 100)) rk.2
   let rx := step (ld swAEUDI ulongTy (some_ 0 100)) stBytes
   let rxd := step (ld swDefault ulongTy (some_ 0 100)) stBytes
   return [
@@ -151,15 +152,23 @@ def checks (fuel : Nat) : List (String × Bool) := Id.run do
     -- and [108, 116); a dead candidate fails with DeadPtr (impl_mem.ml:1669), a live one
     -- outside its bounds with OutOfBoundPtr (:1673)
     ("load through iota 0 at 116, 0 dead (DeadPtr), 1 out of bounds (OutOfBoundPtr): the SECOND, OutOfBoundPtr, is reported",
-      match (step (ld swAEUDI intTy (sym 0 116)) { stI with deadAllocations := [0] }).1 with
+      match (step (ld swAEUDI intTy (sym 0 116)) { stI with deadAllocations := {0} }).1 with
       | NDkilled r => r == failReason (MerrAccess LoadAccess OutOfBoundPtr) tloc | _ => false),
     ("load through iota 0 at 116, 0 out of bounds (OutOfBoundPtr), 1 dead (DeadPtr): the SECOND, DeadPtr, is reported",
-      match (step (ld swAEUDI intTy (sym 0 116)) { stI with deadAllocations := [1] }).1 with
+      match (step (ld swAEUDI intTy (sym 0 116)) { stI with deadAllocations := {1} }).1 with
       | NDkilled r => r == failReason (MerrAccess LoadAccess DeadPtr) tloc | _ => false),
     -- kill, Prov_symbolic (:1518-1553)
     ("kill through iota 0 at 108: precondition 0 fails (addr ≠ base), 1 holds → 1 retired",
       (match rk.1 with | NDactive _ => true | _ => false) && rk.2.deadAllocations.contains 1
         && (rk.2.allocations.get? 1).isNone && iotaIs rk.2 0 (.Single 1)),
+    ("after a symbolic kill the other allocation is still live",
+      match (step (ld swAEUDI intTy (some_ 0 100)) rk.2).1 with
+      | NDactive _ => true | _ => false),
+    ("a subsequent concrete kill preserves both dead ids and both loads report DeadPtr",
+      (match rkBoth.1 with | NDactive _ => true | _ => false) &&
+      [(0, 100), (1, 108)].all fun (id, addr) =>
+        match (step (ld swAEUDI intTy (some_ id addr)) rkBoth.2).1 with
+        | NDkilled r => r == failReason (MerrAccess LoadAccess DeadPtr) tloc | _ => false),
     ("kill through iota 0 at 112: 0 dead → Free_dead_allocation, 1 → Free_out_of_bound; the SECOND is reported",
       match (step (kl swAEUDI false (sym 0 112)) stK).1 with
       | NDkilled r => r == failReason (MerrUndefinedFree Free_out_of_bound) tloc | _ => false),
@@ -200,10 +209,10 @@ def checks (fuel : Nat) : List (String × Bool) := Id.run do
       | NDkilled r => r == failReason MerrPtrdiff tloc | _ => false),
     -- validForDeref_ptrval (:2152-2163)
     ("validForDeref: iota Double 0 1 with 0 dead → do_test 1 → true",
-      match (step (validForDerefPtrval fmapEmpty tags intTy (sym 0 108)) (withIota { stE with deadAllocations := [0] } [(0, .Double 0 1)])).1 with
+      match (step (validForDerefPtrval fmapEmpty tags intTy (sym 0 108)) (withIota { stE with deadAllocations := {0} } [(0, .Double 0 1)])).1 with
       | NDactive b => b | _ => false),
     ("validForDeref: iota Single 0 with 0 dead → false",
-      match (step (validForDerefPtrval fmapEmpty tags intTy (sym 0 108)) (withIota { stE with deadAllocations := [0] } [(0, .Single 0)])).1 with
+      match (step (validForDerefPtrval fmapEmpty tags intTy (sym 0 108)) (withIota { stE with deadAllocations := {0} } [(0, .Single 0)])).1 with
       | NDactive b => !b | _ => false),
     -- eff_array_shift_ptrval (:2288-2400)
     ("eff_array_shift AE_UDI: Prov_some 0 + 2 ints = one past → allowed",
@@ -237,8 +246,8 @@ def checks (fuel : Nat) : List (String × Bool) := Id.run do
 
 /-! ## Refusal pins (compile time)
 
-`refusalId e` = `some id` iff `whnf e` is `failwithI (CerbStop.render (.refusal (pnviRefusal d)))` and `d`'s leading
-literal starts with `id ++ ":"` (an interpolated `d` contributes its first literal). -/
+The two monadic sites must expose the kill constructors. All sites must
+preserve the PNVI refusal id in the opaque message. -/
 
 section Pins
 open Lean Meta Elab Command Term
@@ -266,18 +275,18 @@ def refusalLeaf? (e : Expr) : MetaM (Option String) := do
   unless refusal.isAppOfArity ``CerbMem.pnviRefusal 1 do return none
   leadingLit refusal.appArg!
 
-/-- The refusal a term reduces to: either the leaf itself, or — for the refusals ascribed
-    at the memory monad (`CerbMem.pnviRefuseM`, R-PNVI-08 and R-PNVI-10; S4 Part 1) — an elimination
-    (a `match`/`casesOn` on `ND`) that is STUCK on such a leaf: its head is a matcher or a
-    `casesOn` and one of its arguments reduces to the leaf. Anything else is `none`. -/
-def refusalDetail? (e : Expr) : MetaM (Option String) := do
-  let e ← whnf e
-  if let some d ← refusalLeaf? e then return some d
-  let some head := e.getAppFn.constName? | return none
-  unless (← Lean.Meta.isMatcher head) || head.isStr && head.getString! == "casesOn" do return none
-  for a in e.getAppArgs do
-    if let some d ← refusalLeaf? a then return some d
-  return none
+/-- At monadic sites require a killed pair, the Other and MerrOther
+    constructors, and finally the same opaque PNVI message as at pure sites. -/
+def monadicRefusalDetail? (e : Expr) : MetaM (Option String) := do
+  let pair ← whnf e
+  unless pair.isAppOfArity ``Prod.mk 4 do return none
+  let action ← whnf (pair.getArg! 2)
+  unless action.isAppOfArity ``nd_action.NDkilled 6 do return none
+  let reason ← whnf action.appArg!
+  unless reason.isAppOfArity ``kill_reason.Other 2 do return none
+  let err ← whnf reason.appArg!
+  unless err.isAppOfArity ``mem_error.MerrOther 1 do return none
+  refusalLeaf? err.appArg!
 
 /-- Fails the build unless `t` reduces to the refusal `id` (or, with `id = ""`, to a
     NON-refusal — the negative controls). -/
@@ -287,13 +296,15 @@ def pin (id : String) (t : Term) : CommandElabM Unit := do
     synthesizeSyntheticMVarsNoPostponing
     -- a fuel'd pin is stated for EVERY fuel `fun k => …` (no fuel numeral, rule F1-F6):
     -- the body is reduced with `k` a free variable
-    lambdaTelescope (← instantiateMVars e) fun _ b => refusalDetail? b
+    lambdaTelescope (← instantiateMVars e) fun _ b =>
+      if id == "R-PNVI-08" || id == "R-PNVI-10" then monadicRefusalDetail? b
+      else refusalLeaf? b
   match id, d? with
   | "", none => pure ()
   | "", some d => throwError "PnviArmsTest: a negative control reduced to a PNVI refusal: {d}"
   | _, some d =>
     unless d.startsWith (id ++ ":") do throwError "PnviArmsTest: expected refusal {id}, got detail {d}"
-  | _, none => throwError "PnviArmsTest: {id} — the term does not reduce to `failwithI (CerbStop.render (.refusal (pnviRefusal …)))` (a mirror or a bare crash?)"
+  | _, none => throwError "PnviArmsTest: {id} — missing refusal constructor or opaque PNVI detail"
 
 /-- The provenance of a reconstructed pointer (for `R-PNVI-05`, whose refusal is the provenance). -/
 def ptrProv : MemValue → Provenance
@@ -332,6 +343,30 @@ example : ∃ d, combineProv (.Prov_symbolic 0) .Prov_none = failwithI (CerbStop
 example : ∃ d, combineProv .Prov_none (.Prov_symbolic 0) = failwithI (CerbStop.render (.refusal (pnviRefusal d))) := ⟨_, rfl⟩
 example : ∃ d, lookupIota stE 5 = failwithI (CerbStop.render (.refusal (pnviRefusal d))) := ⟨_, rfl⟩
 example : ∃ d, casePtrval (α := Nat) (sym 0 108) (fun _ => 0) (fun _ => 1) (fun _ _ => 2) = failwithI (CerbStop.render (.refusal (pnviRefusal d))) := ⟨_, rfl⟩
+
+-- Constructor discrimination does not need to evaluate the message.
+theorem refusal_ne_fuel (r : CerbStop.Refusal) :
+    refusalKill r ≠ CerbND.fuelExhaustedKill := by
+  intro h; cases h
+
+theorem refusal_preserves_state (r : CerbStop.Refusal) (s : MemState) :
+    step (refuseM (a := Unit) r) s = (NDkilled (refusalKill r), s) := rfl
+
+example : step (allocator 6 3) stE =
+    (NDkilled (refusalKill (CerbStopSites.memoryRefusal
+      (alignmentRefusal 3 6) CerbStopSites.allocatorAlignmentTodo)), stE) := rfl
+
+example [LemFuel] [CerberusImpl.ImplProfile] [CerbGlobal.Switches] (s : MemState) :
+    step (memcpyM fmapEmpty tags tloc (some_ 0 101) (some_ 0 100) (.IV .Prov_none 2)) s =
+    (NDkilled (refusalKill (CerbStopSites.memoryRefusal
+      (memcpyOverlapRefusal "allocation 0" 101 100 2) CerbStopSites.memcpyOverlapTodo)), s) := rfl
+
+example [LemFuel] [CerberusImpl.ImplProfile] [CerbGlobal.Switches] (s : MemState) :
+    step (convert fmapEmpty tags tloc (fun _ _ => nd_return default) none none CS_n default []) s =
+    (NDkilled (.Other (.MerrOther (failwithI n_refusal))), s) := rfl
+
+#print axioms refusal_ne_fuel
+#print axioms refusal_preserves_state
 
 end PnviArmsTest
 

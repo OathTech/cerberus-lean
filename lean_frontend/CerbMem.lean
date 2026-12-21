@@ -14,6 +14,7 @@ import CerbStopSites
 -- this file rode on that transitive import. LemLib's Fmap is now the
 -- verbatim Pmap port (no Std.TreeMap), so the import is explicit here.
 import Std.Data.TreeMap
+import Std.Data.TreeSet
 import IntegerType
 import Ctype
 import Symbol
@@ -208,7 +209,10 @@ structure MemState where
   -- arc-6 S3: same treatment (the S0-profiled secondary hot seam)
   bytemap : Std.TreeMap Int AbsByte := Std.TreeMap.empty
   lastUsedUnionMembers : List (Int × identifier) := []
-  deadAllocations : List StorageInstanceId := []
+  -- impl_mem.ml:321,525,1385,1419 keeps a list. Only membership matters to
+  -- execution, so index by id to avoid scanning every past kill on a live
+  -- access. Both kill paths still retain the bytes, as in the oracle.
+  deadAllocations : Std.TreeSet StorageInstanceId := ∅
   dynamicAddrs : List Address := []
   -- last_used — impl_mem.ml:492; written by allocator (:1260), kill
   -- (:1541), load (:1567) and store (:1687), mirrored at each (zero-
@@ -719,7 +723,7 @@ def memValueToBytes_lemFuel [CerberusImpl.ImplProfile] (lemFuel : Nat) (enumDefs
     -- impl_mem.ml:1202-1214: pad from the previous member's end up to
     -- each member's offsetsof offset (unspecified bytes), then the
     -- member's bytes; then trailing padding out to sizeof(struct).
-    let (offs, lastOff) := offsetsof enumDefs ambient ambient tagSym (ignoreFlexible := true)
+    let (offs, lastOff) := offsetsofIn enumDefs ambient tagSym (ignoreFlexible := true)
     let finalPad := sizeofCtype enumDefs ambient (mkCtype (.Struct tagSym)) - lastOff  -- impl_mem.ml:1205
     -- fold2 over layout and members (impl_mem.ml:1207-1212); lengths
     -- coincide for well-typed values (OCaml fold_left2 would raise
@@ -833,7 +837,7 @@ def memValueToBytes_append_lemFuel [CerberusImpl.ImplProfile] (lemFuel : Nat) (e
         (fpm', bs :: bss)
     (fpm, bss.reverse.flatten)
   | .MVstruct tagSym members =>
-    let (offs, lastOff) := offsetsof enumDefs ambient ambient tagSym (ignoreFlexible := true)
+    let (offs, lastOff) := offsetsofIn enumDefs ambient tagSym (ignoreFlexible := true)
     let finalPad := sizeofCtype enumDefs ambient (mkCtype (.Struct tagSym)) - lastOff
     let (fpm, _, bs) := (offs.zip members).foldl
       (init := (funptrmap, (0 : Nat), ([] : List AbsByte)))
@@ -1127,7 +1131,7 @@ def reconstructValueAbst_lemFuel [CerberusImpl.ImplProfile] [CerbGlobal.Switches
     match CerbTagsWf.lookupEntry ambient tagSym with
     | none => (.NoTaint, failwithI (CerbStop.render (.upstreamCrash (CerbStopSites.reconstructUnknownStruct "CerbMem.reconstructValue: unknown struct tag (OCaml: Pmap.find Not_found in sizeof/offsetsof, impl_mem.ml:1067/1073)"))))
     | some _ =>
-      let (offs, _) := offsetsof enumDefs ambient ambient tagSym (ignoreFlexible := true)
+      let (offs, _) := offsetsofIn enumDefs ambient tagSym (ignoreFlexible := true)
       let res := offs.foldl
         (init := (ProvTaint.NoTaint, ([] : List (identifier × ctype × MemValue)), (0 : Nat)))
         fun (acc : ProvTaint × List (identifier × ctype × MemValue) × Nat) (memb : identifier × ctype × Nat) =>
@@ -1510,7 +1514,7 @@ def offsetofIval [LemFuel] (enumDefs : EnumDefs) (_tagDefs : TagDefs) (tagDefsMa
   -- elaboration time) is received and unused here, as in sizeof_ty/alignof_ty.
   -- This was the one call passing two different maps: it made
   -- offsetof-union-member a both-crash pair (now MATCH, Specified(0)).
-  let (xs, _) := offsetsof enumDefs tagDefsMap tagDefsMap tag
+  let (xs, _) := offsetsofIn enumDefs tagDefsMap tag
   match xs.find? (fun (ident, _, _) => idEqual ident memb) with
   | some (_, _, off) => integerIval off
   | none => failwithI (CerbStop.render (.upstreamCrash (CerbStopSites.offsetofIval "Concrete.offsetof_ival: invalid memb_ident")))
@@ -1706,14 +1710,12 @@ def arrayShiftPtrval [LemFuel] (enumDefs : EnumDefs) (tagDefs : TagDefs) (loc : 
     | _, .PVconcrete um addr => .Defined (.PV prov (.PVconcrete um (addr + offset)))  -- :2043-2044 `Undefined.return0`
 
 /-- member_shift_ptrval — impl_mem.ml:2223-2242.
-    Shift pointer to struct/union member. Uses CerbTags.tagDefs () to look up
+    Shift pointer to struct/union member. Uses the supplied tag table to look up
     the struct layout. For unions, all members are at offset 0 but we record
     which member we're pointing to (in PVconcrete's unionMember field). -/
 def memberShiftPtrval [LemFuel] (enumDefs : EnumDefs) (tagDefs : TagDefs) (pv : PointerValue) (tag : sym) (memb : identifier) : PointerValue :=
-  let tagDefsAsList : List (sym × (CerbLocation.Loc × tag_definition)) :=
-    fmapElements tagDefs
   let (.IV _ offsetVal) := offsetofIval enumDefs tagDefs tagDefs tag memb
-  let isUnion := match tagDefsAsList.find? (fun (s, _) => symbolEquality s tag) with
+  let isUnion := match CerbTagsWf.lookupEntry tagDefs tag with
     | some (_, (_, UnionDef _)) => true
     | _ => false
   let unionMem := if isUnion then some memb else none
@@ -1994,27 +1996,27 @@ def switchRefusal (item detail : String) : CerbStop.Refusal :=
     ⟨"implementation and validation of this semantics switch", by decide⟩
     ⟨"CONTRACT.md §2/§3; CerbMem switch guards", by decide⟩
 
-/-- Monomorphic failure reason. Keeping this leaf separate lets the existing
-census classify its pure result type instead of the enclosing `memM` adapter. -/
-def refusalKill (refusal : CerbStop.Refusal) : kill_reason mem_error :=
-  failwithI (CerbStop.render (.refusal refusal))
+/-- Only the message is opaque. A refusal is visibly a killed memory
+    operation, disjoint from both the driver's fuel sentinel and active
+    results. Strict evaluation with LEAN_ABORT_ON_PANIC still aborts with
+    the original message before the node can be returned. -/
+def refusalMessageKill (msg : String) : kill_reason mem_error :=
+  .Other (.MerrOther (failwithI msg))
 
-/-- A refusal aborts while constructing the killed node. Keeping the node and
-input state explicit preserves the observation-erasure law even though the
-failure reason is opaque (outcome-protocol record C.5). -/
+def refusalKill (refusal : CerbStop.Refusal) : kill_reason mem_error :=
+  refusalMessageKill (CerbStop.render (.refusal refusal))
+
+/-- Switch and PNVI guards fire when the memory action is stepped. -/
 def refuseM {a : Type} (refusal : CerbStop.Refusal) : memM a :=
   ND fun s => (NDkilled (refusalKill refusal), s)
 
-/-- A PNVI refusal (`pnviRefusal`) ascribed at the memory MONAD, for the refusals that sit
-    inside an `ND fun st => …` body (R-PNVI-08, R-PNVI-10; PNVI arc S4 Part 1, the S3
-    review's F1). The failure leaf's kernel default is the `Inhabited (memM a)` instance's,
-    `ND fun _ => (NDkilled default, default)` — a KILL — where a `failwithI` at the body's
-    pair type `nd_action … × MemState` would default to `(NDactive default, default)`, an
-    active result. So these sites are honestly monadic failure sites (the failure census's
-    `monadic_ascribed` group, `scripts/failure_census.py`), not pure ones. Use at a site as
-    `match pnviRefuseM d with | ND f => f st`. At run time the leaf aborts first, as every
-    refusal does (`LEAN_ABORT_ON_PANIC`). -/
-def pnviRefuseM {a : Type} (detail : String) : memM a := failwithI (CerbStop.render (.refusal (pnviRefusal detail)))
+def pnviRefuseM {a : Type} (detail : String) : memM a :=
+  refuseM (pnviRefusal detail)
+
+/-- The formatter's Lem error is strict at application, with the original
+    unframed text (formatted.lem, contract D16). -/
+def formatterRefusal {a : Type} (msg : String) : memM a :=
+  kill (refusalMessageKill msg)
 
 def memReturn {a : Type} (x : a) : memM a := nd_return x
 
@@ -2295,20 +2297,10 @@ def allocator (sz align : Int) : memM (StorageInstanceId × Address) :=
     else if align == 0 then                                                      -- :1258 quomod → Division_by_zero
       (NDkilled (CerbFail.failStopKill (CerbStop.render (.upstreamCrash (CerbStopSites.allocatorAlignment "CerbMem.allocator: alignment 0 has no meaning in the model (impl_mem.ml:1258 quomod raises Division_by_zero — mirrored as a fail-stop; docs/2026-10-03_total-arith-and-bookkeeping-record.md)")))), st)
     else if alignmentRefused align then                                          -- fork refusal (item G2), impl_mem.ml:1306-1307 in this tree
-      -- The leaf is the loud fail-stop every refusal uses (`failwithI`: under
-      -- LEAN_ABORT_ON_PANIC the process aborts with the text, as the oracle's
-      -- uncaught `Failure` does). It is carried as the MESSAGE of a kill, not as
-      -- the arm's value, so that the KERNEL sees a kill here exactly as in the
-      -- arm above: `allocator_active_sound` keeps its hypothesis-free statement
-      -- ("a refusal arm is never active"), where a `failwithI` at the pair type
-      -- would be an opaque value the theorem could say nothing about. Without
-      -- the abort the arm is still a kill (an empty message), never an answer.
-      -- Quotation hygiene Q3 (2026-10-26, design-v2 §10 amendment): the text is the
-      -- outcome protocol's REFUSAL envelope, boundary `memory`, item
-      -- `Concrete.allocator`, detail `Refused: ` + the oracle's text; the node shape
-      -- and the opaque face are unchanged (only the rendered String differs).
-      (NDkilled (CerbFail.failStopKill (failwithI (CerbStop.render (.refusal
-        (CerbStopSites.memoryRefusal (alignmentRefusal align sz) CerbStopSites.allocatorAlignmentTodo))))), st)
+      -- Keep the REFUSAL envelope (item G2), separate from the
+      -- alignment-zero upstream crash above. Both arms are kills.
+      (NDkilled (refusalKill
+        (CerbStopSites.memoryRefusal (alignmentRefusal align sz) CerbStopSites.allocatorAlignmentTodo)), st)
     else
       let m := z % align                                                         -- :1258 (Euclidean remainder, m ≥ 0)
       let z' := z - m                                                            -- :1259 (align down)
@@ -2437,7 +2429,7 @@ def killM [CerbGlobal.Switches] (loc : CerbLocation.Loc) (isDynamic : Bool) (pv 
         | .error k => (NDkilled k, st)
         | .ok (allocId, st1) =>
           let st' := { st1 with
-            deadAllocations := allocId :: st1.deadAllocations
+            deadAllocations := st1.deadAllocations.insert allocId
             lastUsed := some allocId
             allocations := st1.allocations.erase allocId }
           if CerbGlobal.has_switch .zap_dead_pointers then
@@ -2470,7 +2462,7 @@ def killM [CerbGlobal.Switches] (loc : CerbLocation.Loc) (isDynamic : Bool) (pv 
         | some alloc =>
           if addr == alloc.base then                                             -- :1535-1546
             let st' := { st with
-              deadAllocations := allocId :: st.deadAllocations
+              deadAllocations := st.deadAllocations.insert allocId
               lastUsed := some allocId                                             -- :1541
               allocations := st.allocations.erase allocId }
             -- :1543-1546 SW_zap_dead_pointers → zap_pointers (:1447-1462, not
@@ -3420,14 +3412,10 @@ def memcpyM [LemFuel] [CerberusImpl.ImplProfile] [CerbGlobal.Switches] (enumDefs
   | .IV _ size_n =>
     match memcpyOverlap dst src size_n with
     | some (region, a1, a2) =>
-      -- the fork's refusal (item G1, [USER 2026-10-20]), impl_mem.ml:2722-2734 in this
-      -- tree: the same text; the loud fail-stop every refusal uses (LEAN_ABORT_ON_PANIC),
-      -- ascribed at `memM` like `pnviRefuseM` (kernel default a kill, never an answer).
-      -- Quotation hygiene Q3 (2026-10-26, design-v2 §10 amendment): the text is the
-      -- REFUSAL envelope, boundary `memory`, item `Concrete.memcpy`, detail `Refused: `
-      -- + the oracle's text; the whole-monad opaque face is unchanged.
-      failwithI (CerbStop.render (.refusal
-        (CerbStopSites.memoryRefusal (memcpyOverlapRefusal region a1 a2 size_n) CerbStopSites.memcpyOverlapTodo)))
+      -- As in impl_mem.ml:2722-2734 this refusal fires at application,
+      -- before any access. Keep the memory REFUSAL envelope (item G1).
+      kill (refusalKill
+        (CerbStopSites.memoryRefusal (memcpyOverlapRefusal region a1 a2 size_n) CerbStopSites.memcpyOverlapTodo))
     | none =>
       let rec aux : Nat → Int → memM PointerValue
         | 0, _ => memReturn dst                                        -- :2643-2644

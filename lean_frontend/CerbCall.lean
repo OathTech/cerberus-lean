@@ -109,15 +109,12 @@ def intValue (n : Int) : value :=
     (`conv_loaded_int`). -/
 def funSymsNamedIn (funs : generic_fun_map Unit core_run_annotation)
     (fname : String) : List sym :=
-  let dom := fmapDomainBy (fun (s1 s2 : sym) => ordCompare s1 s2) funs
-  -- pin-bump 2026-09-03 (LemLib 3c88f0d): `set 'a` is `Pset` and lem's
-  -- `Set.filter` is comparator-keyed `setFilterBy` (pset.ml `filter`);
-  -- the same `Ord0 sym` comparator keys the domain set above. Ascending
-  -- symbol order, as the OCaml `Pset.elements` would give.
-  setToList (setFilterBy (fun (s1 s2 : sym) => ordCompare s1 s2) (fun (s : sym) =>
+  -- The function map is already ordered by symbol, as Pset.elements
+  -- would order its domain. Preserve all matches for ambiguity checks.
+  CerbUtils.matchingKeys (fun s =>
     match s with
     | Symbol _ _ (SD_Id n) => n == fname
-    | _ => false) dom)
+    | _ => false) funs
 
 def funSymsNamed (file1 : file core_run_annotation) (fname : String) : List sym :=
   funSymsNamedIn file1.funs fname
