@@ -2,6 +2,7 @@
 
 2026-12-21 · Cerberus branch `fix/customer-backlog` from `bfba90458`.
 [Initial triage](2026-12-21_customer-issues-triage.md) ·
+[validation on the committed build](2026-12-21_customer-backlog-validation.md) ·
 [consumer migration](2026-12-21_consumer-note-customer-backlog.md) ·
 [open cases and reproductions](2026-12-21_customer-backlog-open.md).
 
