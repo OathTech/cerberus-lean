@@ -239,15 +239,13 @@ private def markerLoc (b e : Nat) : CerbLocation.Loc :=
   .region { file := "", line := 0, col := b, lexingFile := "", lexingLine := 0 }
           { file := "", line := 0, col := e, lexingFile := "", lexingLine := 0 } .noCursor
 
-/-- Construct a symbol from a parsed identifier string.
-    Uses the string's hash as the number so distinct names get distinct
-    IDs (symbol equality ignores the description — see symbolEqual in
-    symbol.lem).  This sidesteps Lean's CSE of pure `Unit → Nat` calls. -/
+/-- Intern a raw name. The collision check at parseRaw guards distinct
+    spellings in one input. Library-local binders get fresh IDs later. -/
 private def mkSym (name : String) : sym :=
   Symbol "" name.hash.toNat (SD_Id name)
 
-/-- Public name-interning entry: the symbol a given name parses to
-    anywhere in a CoreParser-parsed file. Used by the libc loader
+/-- The symbol for a top-level name or import, and for every occurrence
+    in the unscoped dump reader (`parseFile`). Used by the libc loader
     (Main.loadLibc, arc-6 S1) to rekey oracle-side metadata onto the
     symbols the parsed libc bodies reference. -/
 def internSym (name : String) : sym := mkSym name
@@ -2303,7 +2301,7 @@ structure CoreFile where
   ailnames : List (String × sym) := []
 
 /-! The libc loader's parameter-shadowing speedbump (upstream tray 65).
-The parser interns names file-wide. A binder reusing a procedure parameter
+The dump reader interns names file-wide. A binder reusing a procedure parameter
 therefore conflates the two even when the printer's original symbols were
 distinct. Check the parsed tree, including pure subexpressions and action
 binders, before stitching metadata. This detects the observed printer loss;
@@ -2432,7 +2430,7 @@ private partial def pCoreFile : P CoreFile := do
 
 /-! ### The symbol-hash collision tripwire (arc-14 S1 F3, sem:G6)
 
-Core-text symbol identity is the name's 64-bit hash (`mkSym` above):
+Raw Core-text symbol identity is the name's 64-bit hash (`mkSym` above):
 probabilistic injectivity, not an invariant. Lean's `String.hash` is
 MurmurHash64A(seed=11), for which collisions are CONSTRUCTIBLE — the
 arc-14 S0 probe (tests/immaculate/g6-hash-collision.lean) exhibits an
@@ -2447,13 +2445,15 @@ token — including the SUFFIX-STRIPPED tag names minted via
 `mkSym (stripRawSymSuffix tag)`, whose stripped form is scanned
 alongside the raw token (R1, arc-14 re-mark); the extra tokens scanned
 (keywords, impl-constant bodies) only make the check stricter.
-DECLARED (zero-discrepancy Z2-CP-12, Z2-CP-20): interning is by NAME with no
-scoping, arity, duplicate or startup checks — the OCaml parser's scoped
+DECLARED (zero-discrepancy Z2-CP-12, Z2-CP-20): the dump reader `parseFile`
+interns by NAME with no scoping, arity, duplicate or startup checks. The
+library reader `parseLibraryFile` resolves lexical bindings in the location
+walk below. Neither is a general Core validator. The OCaml parser's scoped
 `register_sym`/`lookup_sym` and its `Core_parser_*` errors (core_parser.mly:
 182-227, :236, :330, :364-496) refuse malformed text this parser accepts,
-and two nested binders of the SAME name (`Esseq(Esseq(pat,e1,body), rest)` vs
-`Esseq(pat,e1,Esseq(body,rest))` print identically) would be conflated. The
-inputs are the shipped std.core/impl and the pp dump. Upstream tray 65
+and two nested binders of the SAME name can still be conflated in the dump
+(`Esseq(Esseq(pat,e1,body), rest)` vs `Esseq(pat,e1,Esseq(body,rest))`
+print identically). Upstream tray 65
 exposed a violation under inner_arg_temps: parameter values and addresses
 printed alike. The fork printer now numbers SD_FunArgValue names and
 rejects their collisions with bare names within a proc. The libc loader
@@ -2639,122 +2639,244 @@ private def relocAnnots (ctx : RelocCtx) (annots : List annot) : List annot :=
     | Aloc l => Aloc (relocLoc ctx l)
     | a => a
 
-private partial def relocPat (ctx : RelocCtx) : Pat → Pat
-  | Pattern annots pat_ =>
-    Pattern (relocAnnots ctx annots) (match pat_ with
-      | CaseBase x => CaseBase x
-      | CaseCtor c pats => CaseCtor c (pats.map (relocPat ctx)))
+/-! ### Library bindings
 
-private partial def relocPE (ctx : RelocCtx) : PE → PE
-  | Pexpr annots bty pe_ =>
+Resolve local names during the location walk. Only `parseLibraryFile`
+enables allocation. The raw dump loader still needs the name-interned
+tree for its transport checks and metadata join.
+
+`Symbol.symbol_compare` uses the digest and number, ignoring the description.
+Keep the library digest and use unbounded Nat numbers above the entire
+UInt64 range used by `mkSym`. The two independent inputs combined by Main
+use disjoint sequences, even for the std declarations, odd for the impl
+declarations. Numbering depends on the tree, never the runtime directory.
+It is local to that pair of libraries, not a global ID across different
+builds. As before, program symbols use the program's own nonempty digest.
+
+The ordinary environment mirrors `register_sym`, `lookup_sym`, `under_scope`
+(core_parser.mly:175–214). A scope restores the bindings, never the supply.
+A name with no local binding keeps its interned identity, including imported
+stdlib references in the implementation. Tags and members are not variable
+occurrences. This is not a validator for arbitrary hand-written Core. -/
+
+private structure RelocState where
+  next? : Option Nat := none
+  vars : List (sym × sym) := []
+  labels : List (sym × sym) := []
+  saves : List sym := []
+  badLabel? : Option (sym × Nat) := none
+
+private abbrev RelocM := StateM RelocState
+
+private def underScope (body : RelocM α) : RelocM α := do
+  let outer := (← get).vars
+  let result ← body
+  modify fun st => { st with vars := outer }
+  return result
+
+private def freshLocal (n : Nat) (s : sym) : RelocM sym := do
+  modify fun st => { st with next? := some (n + 2) }
+  let (Symbol d _ desc) := s
+  return Symbol d n desc
+
+private def bindLocal (s : sym) : RelocM sym := do
+  let some n := (← get).next? | return s
+  let id ← freshLocal n s
+  modify fun st => { st with vars := (s, id) :: st.vars }
+  return id
+
+private def resolveLocal (s : sym) : RelocM sym := do
+  return ((← get).vars.lookup s).getD s
+
+private def resolveName : generic_name sym → RelocM (generic_name sym)
+  | Sym s => Sym <$> resolveLocal s
+  | Impl c => pure (Impl c)
+
+/-- Labels are visible throughout a procedure, even before the save
+    (core_parser.mly:709–738, 826–878). Allocate on first mention, check
+    for exactly one definition at the end and forget the whole table. -/
+private def resolveLabel (s : sym) (declaration : Bool) : RelocM sym := do
+  let some n := (← get).next? | return s
+  if declaration then modify fun st => { st with saves := s :: st.saves }
+  if let some id := (← get).labels.lookup s then return id
+  let id ← freshLocal n s
+  modify fun st => { st with labels := (s, id) :: st.labels }
+  return id
+
+private def withLabels (body : RelocM α) : RelocM α := do
+  let result ← body
+  let st ← get
+  let mut bad := st.badLabel?
+  for (s, _) in st.labels do
+    let count := st.saves.count s
+    if count != 1 && bad.isNone then bad := some (s, count)
+  set { st with labels := [], saves := [], badLabel? := bad }
+  return result
+
+/-- Subpatterns bind left to right, so the last occurrence of a name
+    wins (core_parser.mly:309–319, mapM). Each arm has its own scope. -/
+private partial def relocPat (ctx : RelocCtx) : Pat → RelocM Pat
+  | Pattern annots pat_ => do
+    let node ← match pat_ with
+      | CaseBase (s, ty) => do pure (CaseBase (← s.mapM bindLocal, ty))
+      | CaseCtor c pats => CaseCtor c <$> pats.mapM (relocPat ctx)
+    return Pattern (relocAnnots ctx annots) node
+
+private def relocArm (ctx : RelocCtx) (go : α → RelocM α) (arm : Pat × α) : RelocM (Pat × α) :=
+  underScope do
+    let pat ← relocPat ctx arm.1
+    return (pat, ← go arm.2)
+
+private partial def relocPE (ctx : RelocCtx) : PE → RelocM PE
+  | Pexpr annots bty pe_ => do
     let r := relocPE ctx
-    Pexpr (relocAnnots ctx annots) bty (match pe_ with
-      | PEsym s => PEsym s
-      | PEimpl c => PEimpl c
-      | PEval v => PEval v
-      | PEconstrained xs => PEconstrained (xs.map fun (c, pe) => (c, r pe))
-      | PEundef loc ub => PEundef (relocLoc ctx loc) ub
-      | PEerror str pe => PEerror str (r pe)
-      | PEctor c pes => PEctor c (pes.map r)
-      | PEcase pe alts => PEcase (r pe) (alts.map fun (pat, pe) => (relocPat ctx pat, r pe))
-      | PEarray_shift pe1 ty pe2 => PEarray_shift (r pe1) ty (r pe2)
-      | PEmember_shift pe s id => PEmember_shift (r pe) s id
-      | PEmemop op pes => PEmemop op (pes.map r)
-      | PEnot pe => PEnot (r pe)
-      | PEop op pe1 pe2 => PEop op (r pe1) (r pe2)
-      | PEconv_int ity pe => PEconv_int ity (r pe)
-      | PEwrapI ity iop pe1 pe2 => PEwrapI ity iop (r pe1) (r pe2)
-      | PEcatch_exceptional_condition ity iop pe1 pe2 =>
-        PEcatch_exceptional_condition ity iop (r pe1) (r pe2)
-      | PEstruct s fields => PEstruct s (fields.map fun (id, pe) => (id, r pe))
-      | PEunion s id pe => PEunion s id (r pe)
-      | PEcfunction pe => PEcfunction (r pe)
-      | PEmemberof s id pe => PEmemberof s id (r pe)
-      | PEcall nm pes => PEcall nm (pes.map r)
-      | PElet pat pe1 pe2 => PElet (relocPat ctx pat) (r pe1) (r pe2)
-      | PEif pe1 pe2 pe3 => PEif (r pe1) (r pe2) (r pe3)
-      | PEis_scalar pe => PEis_scalar (r pe)
-      | PEis_integer pe => PEis_integer (r pe)
-      | PEis_signed pe => PEis_signed (r pe)
-      | PEis_unsigned pe => PEis_unsigned (r pe)
-      | PEbmc_assume pe => PEbmc_assume (r pe)
-      | PEare_compatible pe1 pe2 => PEare_compatible (r pe1) (r pe2))
+    let node ← match pe_ with
+      | PEsym s => PEsym <$> resolveLocal s
+      | PEimpl c => pure (PEimpl c)
+      | PEval v => pure (PEval v)
+      | PEconstrained xs => PEconstrained <$> xs.mapM fun (c, pe) => do pure (c, ← r pe)
+      | PEundef loc ub => pure (PEundef (relocLoc ctx loc) ub)
+      | PEerror str pe => PEerror str <$> r pe
+      | PEctor c pes => PEctor c <$> pes.mapM r
+      | PEcase pe alts => do pure (PEcase (← r pe) (← alts.mapM (relocArm ctx r)))
+      | PEarray_shift pe1 ty pe2 => do pure (PEarray_shift (← r pe1) ty (← r pe2))
+      | PEmember_shift pe s id => do pure (PEmember_shift (← r pe) s id)
+      | PEmemop op pes => PEmemop op <$> pes.mapM r
+      | PEnot pe => PEnot <$> r pe
+      | PEop op pe1 pe2 => do pure (PEop op (← r pe1) (← r pe2))
+      | PEconv_int ity pe => PEconv_int ity <$> r pe
+      | PEwrapI ity iop pe1 pe2 => do pure (PEwrapI ity iop (← r pe1) (← r pe2))
+      | PEcatch_exceptional_condition ity iop pe1 pe2 => do
+        pure (PEcatch_exceptional_condition ity iop (← r pe1) (← r pe2))
+      | PEstruct s fields => PEstruct s <$> fields.mapM fun (id, pe) => do pure (id, ← r pe)
+      | PEunion s id pe => PEunion s id <$> r pe
+      | PEcfunction pe => PEcfunction <$> r pe
+      | PEmemberof s id pe => PEmemberof s id <$> r pe
+      | PEcall nm pes => do pure (PEcall (← resolveName nm) (← pes.mapM r))
+      | PElet pat pe1 pe2 => do
+        let init ← r pe1
+        let (pat', body) ← relocArm ctx r (pat, pe2)
+        pure (PElet pat' init body)
+      | PEif pe1 pe2 pe3 => do pure (PEif (← r pe1) (← r pe2) (← r pe3))
+      | PEis_scalar pe => PEis_scalar <$> r pe
+      | PEis_integer pe => PEis_integer <$> r pe
+      | PEis_signed pe => PEis_signed <$> r pe
+      | PEis_unsigned pe => PEis_unsigned <$> r pe
+      | PEbmc_assume pe => PEbmc_assume <$> r pe
+      | PEare_compatible pe1 pe2 => do pure (PEare_compatible (← r pe1) (← r pe2))
+    return Pexpr (relocAnnots ctx annots) bty node
 
-private def relocAct (ctx : RelocCtx) (act : Act) : Act :=
+private def relocAct (ctx : RelocCtx) (act : Act) : RelocM Act := do
   let r := relocPE ctx
   match act with
-  | Create pe1 pe2 pref => Create (r pe1) (r pe2) pref
-  | CreateReadOnly pe1 pe2 pe3 pref => CreateReadOnly (r pe1) (r pe2) (r pe3) pref
-  | Alloc0 pe1 pe2 pref => Alloc0 (r pe1) (r pe2) pref
-  | Kill k pe => Kill k (r pe)
-  | Store0 b pe1 pe2 pe3 mo => Store0 b (r pe1) (r pe2) (r pe3) mo
-  | Load0 pe1 pe2 mo => Load0 (r pe1) (r pe2) mo
-  | SeqRMW b pe1 pe2 s pe3 => SeqRMW b (r pe1) (r pe2) s (r pe3)
-  | RMW0 pe1 pe2 pe3 pe4 mo1 mo2 => RMW0 (r pe1) (r pe2) (r pe3) (r pe4) mo1 mo2
-  | Fence0 mo => Fence0 mo
-  | CompareExchangeStrong pe1 pe2 pe3 pe4 mo1 mo2 =>
-    CompareExchangeStrong (r pe1) (r pe2) (r pe3) (r pe4) mo1 mo2
-  | CompareExchangeWeak pe1 pe2 pe3 pe4 mo1 mo2 =>
-    CompareExchangeWeak (r pe1) (r pe2) (r pe3) (r pe4) mo1 mo2
-  | LinuxFence mo => LinuxFence mo
-  | LinuxLoad pe1 pe2 mo => LinuxLoad (r pe1) (r pe2) mo
-  | LinuxStore pe1 pe2 pe3 mo => LinuxStore (r pe1) (r pe2) (r pe3) mo
-  | LinuxRMW pe1 pe2 pe3 mo => LinuxRMW (r pe1) (r pe2) (r pe3) mo
+  | Create a b pref => return Create (← r a) (← r b) pref
+  | CreateReadOnly a b c pref => return CreateReadOnly (← r a) (← r b) (← r c) pref
+  | Alloc0 a b pref => return Alloc0 (← r a) (← r b) pref
+  | Kill k pe => return Kill k (← r pe)
+  | Store0 f a b c mo => return Store0 f (← r a) (← r b) (← r c) mo
+  | Load0 a b mo => return Load0 (← r a) (← r b) mo
+  | SeqRMW f a b s c =>
+    -- Only the update sees s (core_parser.mly:767–774). Keep the address
+    -- operand as parsed, as explained at pActionSeqRMW.
+    let ty ← r a
+    let addr ← r b
+    underScope do
+      let id ← bindLocal s
+      return SeqRMW f ty addr id (← r c)
+  | RMW0 a b c d mo1 mo2 => return RMW0 (← r a) (← r b) (← r c) (← r d) mo1 mo2
+  | Fence0 mo => return Fence0 mo
+  | CompareExchangeStrong a b c d mo1 mo2 =>
+    return CompareExchangeStrong (← r a) (← r b) (← r c) (← r d) mo1 mo2
+  | CompareExchangeWeak a b c d mo1 mo2 =>
+    return CompareExchangeWeak (← r a) (← r b) (← r c) (← r d) mo1 mo2
+  | LinuxFence mo => return LinuxFence mo
+  | LinuxLoad a b mo => return LinuxLoad (← r a) (← r b) mo
+  | LinuxStore a b c mo => return LinuxStore (← r a) (← r b) (← r c) mo
+  | LinuxRMW a b c mo => return LinuxRMW (← r a) (← r b) (← r c) mo
 
-private def relocAction (ctx : RelocCtx) : generic_action Unit Unit sym → generic_action Unit Unit sym
-  | Action loc a act => Action (relocLoc ctx loc) a (relocAct ctx act)
+private def relocAction (ctx : RelocCtx) : generic_action Unit Unit sym → RelocM (generic_action Unit Unit sym)
+  | Action loc a act => Action (relocLoc ctx loc) a <$> relocAct ctx act
 
-private partial def relocE (ctx : RelocCtx) : Expr' → Expr'
-  | Expr annots e_ =>
+/-- A let or sequence binds only in its continuation (core_parser.mly:
+    664–670, 688–702). A save first resolves *all* defaults outside the
+    new scope, then registers its parameters left to right. -/
+private partial def relocE (ctx : RelocCtx) : Expr' → RelocM Expr'
+  | Expr annots e_ => do
     let r := relocE ctx
     let rp := relocPE ctx
-    Expr (relocAnnots ctx annots) (match e_ with
-      | Epure pe => Epure (rp pe)
-      | Ememop op pes => Ememop op (pes.map rp)
-      | Eaction (Paction pol act) => Eaction (Paction pol (relocAction ctx act))
-      | Ecase pe alts => Ecase (rp pe) (alts.map fun (pat, e) => (relocPat ctx pat, r e))
-      | Elet pat pe e => Elet (relocPat ctx pat) (rp pe) (r e)
-      | Eif pe e1 e2 => Eif (rp pe) (r e1) (r e2)
-      | Eccall a pe1 pe2 pes => Eccall a (rp pe1) (rp pe2) (pes.map rp)
-      | Eproc a nm pes => Eproc a nm (pes.map rp)
-      | Eunseq es => Eunseq (es.map r)
-      | Ewseq pat e1 e2 => Ewseq (relocPat ctx pat) (r e1) (r e2)
-      | Esseq pat e1 e2 => Esseq (relocPat ctx pat) (r e1) (r e2)
-      | Ebound e => Ebound (r e)
-      | End es => End (es.map r)
-      | Esave sb params e =>
-        Esave sb (params.map fun (s, (tyinfo, pe)) => (s, (tyinfo, rp pe))) (r e)
-      | Erun a s pes => Erun a s (pes.map rp)
-      | Epar es => Epar (es.map r)
-      | Ewait tid => Ewait tid
-      | Eannot dyns e => Eannot dyns (r e)
-      | Eexcluded n act => Eexcluded n (relocAction ctx act))
+    let node ← match e_ with
+      | Epure pe => Epure <$> rp pe
+      | Ememop op pes => Ememop op <$> pes.mapM rp
+      | Eaction (Paction pol act) => do pure (Eaction (Paction pol (← relocAction ctx act)))
+      | Ecase pe alts => do pure (Ecase (← rp pe) (← alts.mapM (relocArm ctx r)))
+      | Elet pat pe e => do
+        let init ← rp pe
+        let (pat', body) ← relocArm ctx r (pat, e)
+        pure (Elet pat' init body)
+      | Eif pe e1 e2 => do pure (Eif (← rp pe) (← r e1) (← r e2))
+      | Eccall a pe1 pe2 pes => do pure (Eccall a (← rp pe1) (← rp pe2) (← pes.mapM rp))
+      | Eproc a nm pes => do pure (Eproc a (← resolveName nm) (← pes.mapM rp))
+      | Eunseq es => Eunseq <$> es.mapM r
+      | Ewseq pat e1 e2 => do
+        let init ← r e1
+        let (pat', body) ← relocArm ctx r (pat, e2)
+        pure (Ewseq pat' init body)
+      | Esseq pat e1 e2 => do
+        let init ← r e1
+        let (pat', body) ← relocArm ctx r (pat, e2)
+        pure (Esseq pat' init body)
+      | Ebound e => Ebound <$> r e
+      | End es => End <$> es.mapM r
+      | Esave (s, ty) params e => underScope do
+        let label ← resolveLabel s true
+        let defaults ← params.mapM fun (p, (info, pe)) => do pure (p, (info, ← rp pe))
+        let params' ← defaults.mapM fun (p, rest) => do pure (← bindLocal p, rest)
+        pure (Esave (label, ty) params' (← r e))
+      | Erun a s pes => do pure (Erun a (← resolveLabel s false) (← pes.mapM rp))
+      | Epar es => Epar <$> es.mapM r
+      | Ewait tid => pure (Ewait tid)
+      | Eannot dyns e => Eannot dyns <$> r e
+      | Eexcluded n act => Eexcluded n <$> relocAction ctx act
+    return Expr (relocAnnots ctx annots) node
 
-private def relocFunDecl (ctx : RelocCtx) : generic_fun_map_decl Unit Unit → generic_fun_map_decl Unit Unit
-  | Fun bty params pe => Fun bty params (relocPE ctx pe)
-  | Proc loc me bty params e => Proc (relocLoc ctx loc) me bty params (relocE ctx e)
-  | ProcDecl loc bty tys => ProcDecl (relocLoc ctx loc) bty tys
-  | BuiltinDecl loc bty tys => BuiltinDecl (relocLoc ctx loc) bty tys
+/-- Register formals right to left, so the first of duplicate formal
+    names wins (core_parser.mly:909–914, 929–935, 944–950, foldrM). -/
+private def relocParams (ps : List (sym × core_base_type)) : RelocM (List (sym × core_base_type)) := do
+  let rev ← ps.reverse.mapM fun (s, ty) => do pure (← bindLocal s, ty)
+  return rev.reverse
 
-private def relocImplDecl (ctx : RelocCtx) : generic_impl_decl Unit → generic_impl_decl Unit
-  | Def bty pe => Def bty (relocPE ctx pe)
-  | IFun bty params pe => IFun bty params (relocPE ctx pe)
+private def relocFunDecl (ctx : RelocCtx) : generic_fun_map_decl Unit Unit → RelocM (generic_fun_map_decl Unit Unit)
+  | Fun bty params pe => underScope do
+    return Fun bty (← relocParams params) (← relocPE ctx pe)
+  | Proc loc me bty params e => withLabels <| underScope do
+    return Proc (relocLoc ctx loc) me bty (← relocParams params) (← relocE ctx e)
+  | ProcDecl loc bty tys => pure (ProcDecl (relocLoc ctx loc) bty tys)
+  | BuiltinDecl loc bty tys => pure (BuiltinDecl (relocLoc ctx loc) bty tys)
 
-private def relocGlob (ctx : RelocCtx) : generic_globs Unit Unit → generic_globs Unit Unit
-  | GlobalDef tys e => GlobalDef tys (relocE ctx e)
-  | GlobalDecl tys => GlobalDecl tys
+private def relocImplDecl (ctx : RelocCtx) : generic_impl_decl Unit → RelocM (generic_impl_decl Unit)
+  | Def bty pe => Def bty <$> relocPE ctx pe
+  | IFun bty params pe => underScope do
+    return IFun bty (← relocParams params) (← relocPE ctx pe)
 
-/-- Stamp every unknown location of a parsed ctx with a region in `ctx`
-    (see the section comment). -/
+private def relocGlob (ctx : RelocCtx) : generic_globs Unit Unit → RelocM (generic_globs Unit Unit)
+  | GlobalDef tys e => withLabels (GlobalDef tys <$> relocE ctx e)
+  | GlobalDecl tys => pure (GlobalDecl tys)
+
+private def relocCoreFile (ctx : RelocCtx) (cf : CoreFile) : RelocM CoreFile := do
+  let fd := fun (s, d) => do pure (s, ← relocFunDecl ctx d)
+  let funs ← cf.funs.mapM fd
+  let procs ← cf.procs.mapM fd
+  let builtins ← cf.builtins.mapM fd
+  let globs ← cf.globs.mapM fun (s, g) => do pure (s, ← relocGlob ctx g)
+  -- Main.loadCoreImpl consumes only impls, independently of loadCoreStdlib.
+  modify fun st => { st with next? := st.next?.map fun _ => 2^64 + 1 }
+  let impls ← cf.impls.mapM fun (n, d) => do pure (n, ← relocImplDecl ctx d)
+  return { cf with funs, procs, builtins, impls, globs
+                   tagDefs := cf.tagDefs.map fun (s, (loc, td)) => (s, (relocLoc ctx loc, td)) }
+
+/-- Relocate positions only. In particular the libc dump keeps its symbols. -/
 def relocFile (ctx : RelocCtx) (cf : CoreFile) : CoreFile :=
-  let fd := fun (p : sym × generic_fun_map_decl Unit Unit) => (p.1, relocFunDecl ctx p.2)
-  { cf with
-    funs := cf.funs.map fd
-    procs := cf.procs.map fd
-    builtins := cf.builtins.map fd
-    impls := cf.impls.map fun (n, d) => (n, relocImplDecl ctx d)
-    tagDefs := cf.tagDefs.map fun (s, (loc, td)) => (s, (relocLoc ctx loc, td))
-    globs := cf.globs.map fun (s, g) => (s, relocGlob ctx g) }
+  (relocCoreFile ctx cf).run' {}
 
 /-- Newline table of `input` (byte offsets of every `\n`), and the resolver
     byte offset → (line, column) with the OCaml lexer's conventions:
@@ -2782,10 +2904,13 @@ def resolveByte (tbl : Array Nat) (b : Nat) : Nat × Nat :=
   let bol := if n == 0 then 0 else tbl[n - 1]! + 1
   (n + 1, 1 + b - bol)
 
-/-- Stamp a parsed LIBRARY file: markers → (line, column) in `file`,
+private def libraryCtx (file input : String) : RelocCtx :=
+  { lib := some (file, resolveByte (lineTable input)) }
+
+/-- Stamp a parsed LIBRARY file without changing symbol identities: markers → (line, column) in `file`,
     remaining `unknown`s → the file-only region (see the section comment). -/
 def stampLibraryFile (file : String) (input : String) (cf : CoreFile) : CoreFile :=
-  relocFile { lib := some (file, resolveByte (lineTable input)) } cf
+  relocFile (libraryCtx file input) cf
 
 /-- Parse a NON-library Core file (the `--libc` dump, `--parse-core`, the
     unit tests): every parse-time position marker is erased to
@@ -2795,13 +2920,17 @@ def parseFile (input : String) : Except String CoreFile :=
   (parseRaw input).map (relocFile { lib := none })
 
 /-- Parse a LIBRARY `.core`/`.impl` file loaded from `file` (the runtime
-    tree: std.core, the impl file) and stamp its nodes with that file
+    tree: std.core, the impl file), resolve local bindings and stamp nodes
     — the mirror of the OCaml parser's `region ($startpos, $endpos)`:
     exact (line, column) on the `PEundef` and `Action` nodes (the two
     behaviour-bearing node classes, Z-01 Pos row), file-only on the rest
     (the section comment). -/
-def parseLibraryFile (file : String) (input : String) : Except String CoreFile :=
-  (parseRaw input).map (stampLibraryFile file input)
+def parseLibraryFile (file : String) (input : String) : Except String CoreFile := do
+  let raw ← parseRaw input
+  let (cf, st) := (relocCoreFile (libraryCtx file input) raw).run { next? := some (2^64) }
+  if let some (Symbol _ _ desc, n) := st.badLabel? then
+    throw s!"CoreParser: label {show_symbol_description desc} has {n} save definitions in its body, expected one"
+  return cf
 
 /-- Parse a .core file and return a human-readable summary. -/
 def parseFileSummary (input : String) : Except String String :=

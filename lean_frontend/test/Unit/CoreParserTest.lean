@@ -101,6 +101,133 @@ def testParameterBinders : TestM Unit := do
   assertEq "parameter names checked per procedure" (check
     "proc p (x: pointer): eff unit := pure(Unit)\nproc q (y: pointer): eff unit := let strong x: pointer = create(Ivalignof('signed int'), 'signed int') in pure(Unit)") none
 
+/-! The unit tests inspect symbols, not pretty names. Compare numbers
+    without descriptions, like the model's symbol comparator. -/
+private def distinctLocals (xs : List sym) : Bool :=
+  let ids := xs.map fun (Symbol _ n _) => n
+  ids.eraseDups.length == ids.length && ids.all (· ≥ 2^64) &&
+    xs.all fun s => match s with
+      | Symbol "" _ (SD_Id _) => true
+      | _ => false
+
+private def binder : generic_pattern sym → Except String sym
+  | Pattern _ (CaseBase (some s, _)) => pure s
+  | _ => throw "expected a named variable pattern"
+
+private def pureScope : Except String Bool := do
+  let f ← CoreParser.parseLibraryFile "std.core"
+    ("fun f (x: integer, x: integer): integer := let x: integer = x in " ++
+     "case x of | x: integer => x | y: integer => x end")
+  let [(name, Fun _ [(a, _), (b, _)] (Pexpr _ _ (PElet pat (Pexpr _ _ (PEsym init)) rest)))] := f.funs
+    | throw "expected a binary function with a let"
+  let (Pexpr _ _ (PEcase (Pexpr _ _ (PEsym arg))
+      [(px, Pexpr _ _ (PEsym lhs)), (py, Pexpr _ _ (PEsym rhs))])) := rest
+    | throw "expected two pure case arms"
+  let x ← binder pat
+  let x' ← binder px
+  let y ← binder py
+  return distinctLocals [a, b, x, x', y] && name == CoreParser.internSym "f" &&
+    init == a && arg == x && lhs == x' && rhs == x
+
+private def sequenceScope : Except String Bool := do
+  let f ← CoreParser.parseLibraryFile "std.core"
+    ("proc [ailname = \"test\"] p (x: integer): eff integer := " ++
+     "let x: integer = x in let weak x: integer = pure(x) in " ++
+     "let strong x: integer = pure(x) in case (x, x) of " ++
+     "| (x: integer, x: integer) => pure(x) | _: (integer, integer) => pure(x) end\n" ++
+     "proc q (x: integer): eff integer := pcall(p, x)")
+  let [(p, Proc _ _ _ [(a, _)] e), (_, Proc _ _ _ [(b, _)]
+      (Expr _ (Eproc _ (Sym target) [Pexpr _ _ (PEsym arg)])))] := f.procs
+    | throw "expected two procedures and a procedure call"
+  let (Expr _ (Elet p1 (Pexpr _ _ (PEsym i1)) e1)) := e | throw "expected let"
+  let (Expr _ (Ewseq p2 (Expr _ (Epure (Pexpr _ _ (PEsym i2)))) e2)) := e1 | throw "expected weak"
+  let (Expr _ (Esseq p3 (Expr _ (Epure (Pexpr _ _ (PEsym i3)))) e3)) := e2 | throw "expected strong"
+  let (Expr _ (Ecase _
+      [(Pattern _ (CaseCtor _ [p4, p5]), Expr _ (Epure (Pexpr _ _ (PEsym lhs)))),
+       (Pattern _ (CaseBase (none, _)), Expr _ (Epure (Pexpr _ _ (PEsym rhs))))])) := e3
+    | throw "expected tuple and wildcard arms"
+  let [x1, x2, x3, x4, x5] ← [p1, p2, p3, p4, p5].mapM binder | throw "expected five binders"
+  return distinctLocals [a, b, x1, x2, x3, x4, x5] &&
+    i1 == a && i2 == x1 && i3 == x2 && lhs == x5 && rhs == x3 &&
+    p == CoreParser.internSym "p" && target == p && arg == b && f.ailnames == [("test", p)]
+
+private def scopedCallees : Except String Bool := do
+  let f ← CoreParser.parseLibraryFile "std.core"
+    ("fun a (g: integer): integer := g(g)\n" ++
+     "proc b (g: integer): eff integer := pcall(g, g)\n" ++
+     "fun c (): integer := g(1)")
+  let [(_, Fun _ [(a, _)] (Pexpr _ _ (PEcall (Sym ca) [Pexpr _ _ (PEsym xa)]))),
+       (_, Fun _ [] (Pexpr _ _ (PEcall (Sym imported) _)))] := f.funs
+    | throw "expected two pure calls"
+  let [(_, Proc _ _ _ [(b, _)] (Expr _ (Eproc _ (Sym cb) [Pexpr _ _ (PEsym xb)])))] := f.procs
+    | throw "expected a procedure call"
+  return distinctLocals [a, b] && ca == a && xa == a && cb == b && xb == b &&
+    imported == CoreParser.internSym "g"
+
+private def actionScope : Except String Bool := do
+  let f ← CoreParser.parseLibraryFile "std.core"
+    ("proc p (x: pointer): eff pointer := " ++
+     "let strong _: unit = seq_rmw('signed int', x, x => x) in pure(x)")
+  let [(_, Proc _ _ _ [(a, _)] (Expr _ (Esseq _ (Expr _ (Eaction (Paction _ (Action _ _
+      (SeqRMW _ _ (Pexpr _ _ (PEsym addr)) old (Pexpr _ _ (PEsym update)))))))
+      (Expr _ (Epure (Pexpr _ _ (PEsym after)))))))] := f.procs
+    | throw "expected sequenced read-modify-write"
+  return distinctLocals [a, old] && addr == a && old == update && after == a
+
+private def saveScope : Except String Bool := do
+  let f ← CoreParser.parseLibraryFile "std.core"
+    ("proc p (x: integer): eff integer := if True then run x(x) else " ++
+     "save x: integer (x: integer := x, x: integer := x) in pure(x)\n" ++
+     "proc q (): eff integer := save x: integer () in run x()")
+  let [(_, Proc _ _ _ [(a, _)] (Expr _ (Eif _ (Expr _ (Erun _ target [Pexpr _ _ (PEsym arg)])) tail))),
+       (_, Proc _ _ _ [] (Expr _ (Esave (other, _) [] (Expr _ (Erun _ again [])))))] := f.procs
+    | throw "expected forward and backward runs"
+  let (Expr _ (Esave (label, _)
+      [(b, (_, Pexpr _ _ (PEsym b0))), (c, (_, Pexpr _ _ (PEsym c0)))]
+      (Expr _ (Epure (Pexpr _ _ (PEsym body)))))) := tail
+    | throw "expected a save with two defaults"
+  return distinctLocals [a, b, c, label, other] && target == label && arg == a &&
+    b0 == a && c0 == a && body == c && other == again
+
+private def libraryPair : Except String Bool := do
+  let std ← CoreParser.parseLibraryFile "std.core"
+    ("fun f (x: integer): integer := x\n" ++
+     "glob g: integer [ail_ctype = 'signed int'] := let x: integer = g in pure(x)")
+  let impl ← CoreParser.parseLibraryFile "sample.impl"
+    ("fun <Integer.encode> (x: integer): integer := f(x)\n" ++
+     "def <bits_in_byte>: integer := let x: integer = 8 in x")
+  let [(f, Fun _ [(a, _)] (Pexpr _ _ (PEsym useA)))] := std.funs | throw "expected f"
+  let [(g, GlobalDef _ (Expr _ (Elet pg (Pexpr _ _ (PEsym initG))
+      (Expr _ (Epure (Pexpr _ _ (PEsym useG)))))))] := std.globs | throw "expected a global"
+  let [(_, IFun _ [(b, _)] (Pexpr _ _ (PEcall (Sym target) [Pexpr _ _ (PEsym useB)]))),
+       (_, Def _ (Pexpr _ _ (PElet pd _ (Pexpr _ _ (PEsym useD)))))] := impl.impls
+    | throw "expected imported call and implementation constant"
+  let xg ← binder pg
+  let xd ← binder pd
+  return distinctLocals [a, b, xg, xd] && f == CoreParser.internSym "f" &&
+    g == CoreParser.internSym "g" && initG == g && target == f && useA == a &&
+    useG == xg && useB == b && useD == xd
+
+def testLibraryScopes : TestM Unit := do
+  IO.println "=== Core library lexical scope ==="
+  assertEq "formals, pure let and independent case arms" pureScope true
+  assertEq "sequence initializers, tuple binders, wildcard, proc identity" sequenceScope true
+  assertEq "calls obey lexical scope, an unbound callee keeps its import ID" scopedCallees true
+  assertEq "seq_rmw binds in the update only" actionScope true
+  assertEq "procedure-wide labels, simultaneous defaults and save parameters" saveScope true
+  assertEq "stdlib and impl locals are disjoint, imports and globals stay interned" libraryPair true
+  let save := "save loop: integer () in pure(0)"
+  for (label, text, count) in [
+      ("missing label", save ++ "\nproc q (): eff integer := run loop()", "0"),
+      ("duplicate label", "if True then " ++ save ++ " else " ++ save, "2")] do
+    let src := "proc p (): eff integer := " ++ text
+    assertOk (label ++ " accepted by the separate dump parser") (CoreParser.parseFile src)
+    match CoreParser.parseLibraryFile "std.core" src with
+    | .error msg =>
+      if msg.contains "loop" && msg.contains (count ++ " save definitions") then pass label
+      else fail_ label msg
+    | .ok _ => fail_ label "expected a library label error"
+
 def testLexer : TestM Unit := do
   IO.println "=== Lexer ==="
 
@@ -974,6 +1101,7 @@ def runTests : CoreParserTest.TestM Unit := do
   CoreParserTest.testDeclarations
   CoreParserTest.testLibcProductions
   CoreParserTest.testParameterBinders
+  CoreParserTest.testLibraryScopes
   CoreParserTest.testFiles
 
 def main : IO Unit := do

@@ -1516,6 +1516,16 @@ sweep's sizes, times and classes are in
 `docs/2026-10-26_quotation-hygiene-record.md` Q5. It is a measurement of the
 mode over a fixed population, not part of the row-15 trust surface.
 
+### Local symbols in standard and implementation libraries
+
+`CoreParser.parseLibraryFile` resolves binders during the location walk.
+Row A1 checks binding identities, declaration and arm isolation, forward
+label references, errors on missing or duplicate saves and the results
+of two temporary `std.core` variants on both drivers. Row B13 checks the
+two libc literals including the scoped library declarations.
+[Quotation review and controls](docs/2026-12-21_core-library-scopes-record.md).
+The libc text dump itself still uses `parseFile` and the checks below.
+
 ### Core text parameter-identity speedbumps (inner_arg_temps repair)
 
 The fork printer gives `SD_FunArgValue` a numbered `name_fav<number>`

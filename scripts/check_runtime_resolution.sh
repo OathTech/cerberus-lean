@@ -173,6 +173,35 @@ expect_refusal "empty --runtime" "runtime:" "--runtime was given an empty direct
 lean "$W" -- --batch --runtime="$PP" "$W/ub2.json"
 expect_refusal "cabs-json made under another runtime" "library-location classification:" "$RT/libc/include/builtins.h"
 
+# The two prefixes above exercised runtime selection. Reuse the temporary
+# prefix for a binding test (customer issue 5). A strong sequence in an
+# initializer must not overwrite the outer binding in the continuation.
+printf 'int main(void) { return __builtin_ffs(12); }\n' > "$W/ffs.c" || exit 1
+cabs "$PP" "$W/ffs.c" "$W/ffs.json"
+for inner in y x; do
+    python3 - "$RT/libcore/std.core" "$PRT/libcore/std.core" "$inner" <<'PY' || exit 1
+from pathlib import Path
+import sys
+source, dest, inner = sys.argv[1:]
+std = Path(source).read_text()
+start = std.index("\n", std.index('proc [ailname = "__builtin_ffs"]'))
+end = std.index('\nproc [ailname = "__builtin_ffsl"]', start)
+Path(dest).write_text(std[:start] + f"""
+  let strong x: integer = pure(42) in
+  let strong used: integer =
+    let strong {inner}: integer = pure(17) in
+    pure({inner})
+  in pure(Specified(x))
+""" + std[end:])
+PY
+    outer=$(oracle_line "$PP" "$W/ffs.c") || { echo "$NAME: FAIL — oracle executing ffs with inner $inner"; exit 1; }
+    [[ "$outer" == 'Defined {value: "Specified(42)", stdout: "", stderr: "", blocked: "false"}' ]] \
+        || { echo "$NAME: FAIL — oracle lost outer x with inner $inner: [$outer]"; exit 1; }
+    lean "$W" -- --batch --runtime="$PP" "$W/ffs.json"
+    [[ $RC -eq 0 ]] || fail "inner $inner: expected successful execution, got exit $RC"
+    expect_line "outer x survives inner $inner" "$outer"
+done
+
 # --- BUG-3: suffix-library but not exact-library locations refuse -------------
 mkdir -p "$W/user/runtime/libcore" "$W/user/other" "$W/hdr/runtime/libc/include"
 printf 'int f(int x) {\n  return x + 1;\n}\nint main(void) {\n  return f(2147483647);\n}\n' > "$W/user/runtime/libcore/liblocub.c"
@@ -334,4 +363,4 @@ fi
 echo "$NAME: quotation hygiene: absolute --runtime, CERB_INSTALL_PREFIX-only, absolute-label and absolute-LEXING-label quotations refused (runtime/--runtime); canonical control written ($(wc -c < "$Q/Canonical.lean" 2>/dev/null || echo 0) bytes)"
 
 [[ $fails -eq 0 ]] || { echo "$NAME: $fails of $n witnesses FAILED"; exit 1; }
-echo "$NAME: OK ($n witnesses: --runtime/CERB_INSTALL_PREFIX resolution and priority, planted cwd std.core ignored, planted prefix used, 5 runtime refusals, 1 cross-runtime and 3 library-location refusals, 1 control agreeing with the oracle, relative fixture-001 classifier agreement (both engines: suffix AND resolved membership) and execution control, 4 served UB-location agreement pins (./, unprefixed, absolute, libcore), a root-level /runtime/libcore plant refused by both engines, 4 quotation-convention refusals (absolute --runtime, CERB_INSTALL_PREFIX only, absolute source label, absolute lexing label) with the #line-renamed input served by --batch, and the canonical quotation control)"
+echo "$NAME: OK ($n witnesses: --runtime/CERB_INSTALL_PREFIX resolution and priority, planted cwd std.core ignored, planted prefix used, two Core scope controls, 5 runtime refusals, 1 cross-runtime and 3 library-location refusals, 1 control agreeing with the oracle, relative fixture-001 classifier agreement (both engines: suffix AND resolved membership) and execution control, 4 served UB-location agreement pins (./, unprefixed, absolute, libcore), a root-level /runtime/libcore plant refused by both engines, 4 quotation-convention refusals (absolute --runtime, CERB_INSTALL_PREFIX only, absolute source label, absolute lexing label) with the #line-renamed input served by --batch, and the canonical quotation control)"

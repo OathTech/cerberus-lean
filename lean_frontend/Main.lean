@@ -46,8 +46,8 @@ and the matched-mode lane, scripts/test_inner_arg_temps.sh. -/
 
     The fun_map keeps ALL declarations (fun + proc + builtin), matching
     symbolify_std (core_parser.mly:1010-1046: Fun/Proc/BuiltinDecl entries).
-    CoreParser.mkSym assigns hash-based IDs per string, so all calls to the
-    same-named function end up with the same symbol — no renumbering. -/
+    Top-level names and imports retain their name hashes. The library reader
+    assigns distinct numbers to local bindings before this map is built. -/
 def loadCoreStdlib (stdFile : CoreParser.CoreFile) :
     Fmap String sym × fun_map Unit :=
   let allDecls := stdFile.funs ++ stdFile.procs ++ stdFile.builtins
@@ -1149,9 +1149,9 @@ def runPipeline [LemFuel] [CerberusImpl.ImplProfile] [CerbGlobal.Switches] (runt
     say s!"cerberus-lean: parsed {List.length decls} external declarations"
     say s!"  functions: {funcs}, declarations: {declCount}, other: {other}"
 
-  -- Load core stdlib (once, before any TU digest is set — std.core symbols
-  -- are interned with digest "" by CoreParser.mkSym, matching OCaml where
-  -- the prelude parse happens before any Cerb_fresh.set_digest)
+  -- Load core stdlib before setting a TU digest. Interned names and
+  -- scoped locals both carry digest "", matching OCaml's prelude parse
+  -- before any Cerb_fresh.set_digest.
   say "  loading core stdlib..."
   -- Z-01: the library file is stamped with its path so that
   -- CerbLocation.isLibraryLocation holds for its nodes (pipeline.ml:29-35

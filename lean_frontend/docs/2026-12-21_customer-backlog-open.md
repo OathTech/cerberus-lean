@@ -9,6 +9,8 @@ drivers and staged runtime. No customer files are required.
 
 ## 1. Scope in the Core reader (5)
 
+**Update on `fix/customer-correctness`.** [Repaired and reproduced](2026-12-21_core-library-scopes-record.md). The comparison below describes the parent revision.
+
 **Confirmed difference from OCaml with a custom runtime.** If the
 procedure binds x to 42, then an inner computation temporarily binds x
 to 17 before the procedure returns the outer x, the OCaml driver returns

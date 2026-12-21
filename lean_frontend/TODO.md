@@ -80,10 +80,10 @@ the remaining choices back for discussion. The numbers below are the customer's.
 [implementation and checks](docs/2026-12-21_customer-backlog-record.md) and the
 [open cases with reproductions](docs/2026-12-21_customer-backlog-open.md).
 
-- **Correctness first (5).** Confirmed against the OCaml driver with a custom Core library.
-  A nested local can overwrite its outer binding, returning 17 instead of 42. The shipped
-  libraries reuse names too, but the inspected cases do not show the same wrong answer.
-  Decide how to freshen local binders and cover the separate libc and quotation paths.
+- **Core library scope (5) on `fix/customer-correctness`.** The library reader assigns
+  fresh identities to local binders. The nested control returns 42 on both drivers.
+  Consumers need to [regenerate quotations](docs/2026-12-21_consumer-note-core-library-scopes.md).
+  [Checks and limits](docs/2026-12-21_core-library-scopes-record.md).
 - **Two upstream behaviours from refinedc-lean.** Local drafts
   [105](docs/upstream-tray/105-compound-shift-count-width.md) and
   [106](docs/upstream-tray/106-atomic-value-conversion.md) cover the silently defined
@@ -95,6 +95,7 @@ the remaining choices back for discussion. The numbers below are the customer's.
   and direct key checks for linking and name selection.
   [Consumer migration](docs/2026-12-21_consumer-note-customer-backlog.md).
 - **Separate Lem integration (11).** Direct map membership is on lem-lean's matching branch.
+  The [Lem handoff for 10, 11 and 12a](docs/2026-12-21_lem-handoff.md) covers the remaining work.
   After Lem lands, repin the compiler and LemLib together, regenerate and run both tiers again.
 - **Memory and driver (2, 3).** Unconditional byte deletion changes device reads under a
   nondefault address-space top. Trace suppression needs an explicit policy for consumers.
