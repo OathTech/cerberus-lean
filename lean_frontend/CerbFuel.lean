@@ -60,4 +60,20 @@ opaque fuelExhaustedLoc : CerbLocation.Loc := CerbLocation.Loc.other "lem: fuel 
     cannot carry a string literal (the backtick lexer excludes `"`). -/
 def fuelExhaustedMsg : String := "lem: fuel exhausted"
 
+/- Decidable equality of locations, so that the fuel-exhaustion error can
+   be recognised (`isFuelExhaustedError`). Derived structurally; the
+   derived `BEq` instances in CerbLocation are unchanged and still the
+   ones `==` resolves to. -/
+deriving instance DecidableEq for CerbLocation.Pos, CerbLocation.Cursor, CerbLocation.Loc
+
+/-- Is an `Undefined.Error loc msg` datum the fuel-exhaustion error? The
+    Lean target's `State_exception_undefined.is_fuel_exhausted_error`
+    (state_exception_undefined.lem), by which
+    `stExceptUndef_mapM` stops its walk at the fuel error, as OCaml's
+    evaluation, which never runs out, never reaches the later elements.
+    Proofs decide it with `decide_eq_true`: the location is compared, not
+    unfolded, so the opaque atom stays opaque. -/
+def isFuelExhaustedError (loc : CerbLocation.Loc) (msg : String) : Bool :=
+  decide (loc = fuelExhaustedLoc ∧ msg = fuelExhaustedMsg)
+
 end CerbFuel

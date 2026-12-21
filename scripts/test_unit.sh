@@ -24,6 +24,9 @@ UNIT_TESTS=(
     # shipped pipeline (test/Unit/FuelExemplar.lean) — compile-time proof,
     # main reports success; its cone is probed by check_theorem_axioms.sh
     "fuel-exemplar-test"
+    # the fuel error stops stExceptUndef_mapM (Lean target, 2026-12-11): runtime witnesses at the
+    # two fuels below, the previous walk as the negative control
+    "fuel-error-mapm-test"
     "monadic-failstop-test"
     "stop-test"
     # allocator soundness (upstream-tray draft 44, 2026-09-16): the four draft-44
@@ -35,6 +38,9 @@ UNIT_TESTS=(
     "are-compatible-test"
     # parser-progress-measure D4.2 (2026-09-15): the many/many1 restatement's equivalence theorems
     "many-restatement-test"
+    # fuel monotonicity (Lem TODO 13): drive is monotone in the ambient fuel, S1-S3
+    # (test/Unit/FuelMono/) — compile-time proofs, main reports success
+    "fuel-monotonicity-test"
     # seam-hygiene H1 (2026-09-18): the seams' failure leaves are opaque — #guard_msgs on the
     # two failing rfl probes + `failwithI` opaque in the environment + default-arm controls
     "opaque-failure-test"
@@ -117,6 +123,8 @@ for test in "${TESTS[@]}"; do
     # The item-7 closure round's Elet/PElet runtime routes need an ambient LemFuel; the exe
     # takes it here (no fuel numeral in test/Unit/MatchPatternArityTest.lean).
     if [[ "$test" == match-pattern-arity-test ]]; then test_args=(17); fi
+    # a small fuel (too little for the second argument, enough for the first) and a large one
+    if [[ "$test" == fuel-error-mapm-test ]]; then test_args=(5 1000); fi
     # WP0 diagnostic: the suite fuel, zero stream iterations, capture on (row 13 runs the full grid).
     if [[ "$test" == memory-access-test ]]; then test_args=(17 0 on); fi
     # PNVI arc S3: the suite fuel (no fuel numeral in test/Unit/PnviArmsTest.lean).
