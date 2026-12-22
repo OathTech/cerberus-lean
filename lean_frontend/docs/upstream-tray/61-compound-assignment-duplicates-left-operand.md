@@ -145,6 +145,59 @@ The two defects can also combine. In the first array example, let
 returning the product. All three drivers give 6 on 39 traces and
 the impossible products 2 and 18 on three and two traces respectively.
 
+## A fixed destination and a call on the right
+
+[AGENT 2026-12-22] The call need not be outside the assignment.
+The [GCC regression test for PR c/58943](../../../tests/gcc-torture/execute/pr58943.c)
+starts with `x[0] == 2`. Its `foo` sets bit 7 and returns 1. In
+`x[0] |= foo()` the outer update needs the result of `foo`. If the
+outer operation is a single evaluation with respect to the call, it
+must preserve bit 7. The result is 131. Reading 2 before the call
+and storing 3 afterwards causes the test to abort.
+
+Run the [adapted test](../../../tests/gcc-torture/breakdown/success/pr58943.c)
+with the library linked. Repeat with `--switches=inner_arg_temps`.
+
+```sh
+cerberus --exec --batch --mode=exhaustive tests/gcc-torture/breakdown/success/pr58943.c
+```
+
+First two executions on pristine `c3ff8c53f` with the default
+implementation, verbatim standard output excerpt.
+
+```text
+EXECUTION 0:
+Defined {value: "Specified(127)", stdout: "", stderr: "SIGABRT\n", blocked: "false"}
+EXECUTION 1:
+Defined {value: "Specified(0)", stdout: "", stderr: "", blocked: "false"}
+```
+
+Derived counts per engine and convention on pristine, fork OCaml and
+Lean at `98a9bf22e` were five successful returns and four false aborts.
+GCC 15.2.0 with `-std=c11 -Wall -Wextra -Werror` at both `-O0` and
+`-O2` gave exit 0 on the original test. A library-free example for the
+earlier `--nolibc` command gave both 4 and 6 on each driver.
+
+```c
+int x = 3;
+long long f(void) { x = 2; return 1; }
+int main(void) { x <<= f(); return x; }
+```
+
+Prefix increment follows the same compound assignment path. Substituting
+`(++x) + f()` in the preceding sibling-call example (where `f` returns 0)
+gave 33, 24 and the extra 44. Postfix `(x++) + f()` gave only the two
+permitted results, 32 and 23.
+
+The upstream repair needs to evaluate the address once, exclude call
+bodies from the middle of the update and preserve unsequenced conflicts
+with ordinary operand evaluations. A useful negative control is
+`int main(void) { int x = 3; x += (x = 2, 1); return x; }`.
+The comma sequences the write before the constant. It does not sequence
+that write relative to the read of `x` on the left (C11 6.5 ¶¶2–3).
+Moving the load unconditionally after the right operand can lose
+`UB035_unsequenced_race` here.
+
 ## Related finding, not fixed in the fork: the GNU `?:` arm's `record_error_at` is discarded by the mini-run
 
 `translation.lem` :2318-2321 (the `AilEcond e1 Nothing e3` arm) refuses the GNU `?:` operator through
