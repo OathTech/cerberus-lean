@@ -149,6 +149,16 @@ fork's line, see report 10's 2026-11-10 section), `rt_*`, `memcmp_distinct_*`, `
 programs, pinned to the verdict; `gcc.txt` holds only what gcc happened to do), `gap_*` (5; crashes that upstream and
 the fork share: universal character names, multi-character constants, a non-ASCII byte — report 63).
 
+### Compound shifts in `tests/coverage/compound`
+
+[Report 105](105-compound-shift-count-width.md) uses programs 013–022.
+Pass each to `cerberus --nolibc --exec --batch --mode=exhaustive`.
+Programs 013–015 check the count limit, 016 and 017 the two signed
+left-shift errors and 018 the implementation-defined right shift.
+The remaining four cover conversions and one count evaluation,
+a negative count and the two corresponding ordinary shifts.
+The report gives the old and corrected outcomes.
+
 ## The refusal witnesses
 
 Where this fork stops with a declared refusal instead of upstream's answer, the programs that pin the refusal are:

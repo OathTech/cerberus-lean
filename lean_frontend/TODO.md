@@ -84,11 +84,10 @@ the remaining choices back for discussion. The numbers below are the customer's.
   fresh identities to local binders. The nested control returns 42 on both drivers.
   Consumers need to [regenerate quotations](docs/2026-12-21_consumer-note-core-library-scopes.md).
   [Checks and limits](docs/2026-12-21_core-library-scopes-record.md).
-- **Two upstream behaviours from refinedc-lean.** Local drafts
-  [105](docs/upstream-tray/105-compound-shift-count-width.md) and
-  [106](docs/upstream-tray/106-atomic-value-conversion.md) cover the silently defined
-  compound shift and two atomic conversion crashes. The shift needs a refusal or shared fix.
-  Neither draft has been sent.
+- **Compound shifts on `fix/customer-correctness` (D22).** [Tray 105](docs/upstream-tray/105-compound-shift-count-width.md)
+  is fixed in the shared model. [Consumer impact](docs/2026-12-21_consumer-note-compound-shifts.md).
+  The two atomic conversion crashes in [tray 106](docs/upstream-tray/106-atomic-value-conversion.md)
+  remain open. Both refinedc-lean reports are local drafts.
 - **On the work branch (1, 4, 7, 8, parts of 10 and 12).** Indexed dead allocations,
   tree lookups, smaller layout costs and linear compatibility fuel computation, refusal
   constructors distinct from fuel, a linked-file library entry, a one-table layout path,

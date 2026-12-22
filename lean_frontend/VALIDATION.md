@@ -1216,6 +1216,16 @@ by a cited re-record.
   next deliberate re-record. Upstream disposition: draft 60 stays Draft — it
   reports the splice and asks for the feature; the refusal is the fork's contract
   [AGENT].
+- **Compound shift typing (D22, [tray 105](docs/upstream-tray/105-compound-shift-count-width.md)).**
+  Six new `shared-model-fix` rows in `coverage/compound` pin both sides.
+  Programs 013–015 change 0 to a shift-count UB at or above the promoted
+  width. Program 016 changes −6 to a negative-left-operand UB, 017
+  changes 0 to an unrepresentable signed left shift, and 018 changes
+  −1 to −2 on the implementation's signed right shift. Programs 019–022
+  agree with pristine and need no exceptions. Tier A row 3 covers both fork
+  engines. Tier B row 10 checks the pristine comparison. Remove the six
+  rows when upstream and the fork agree on this rule.
+  [Review and reproduction](docs/2026-12-21_compound-shifts-record.md).
 - **Fork refusal — compound assignment with a side-effecting left operand, survey cluster B
   (0 register rows; 0 corpus rows retired; added 2026-10-29; contract D13; record `docs/2026-10-29_compound-assignment-refusal-record.md`):**
   the fork REFUSES what pristine ANSWERS WRONGLY (§3(c) above): `translation.lem`'s

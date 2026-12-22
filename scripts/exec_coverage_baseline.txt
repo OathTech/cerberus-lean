@@ -159,6 +159,18 @@ compound-009-or-assign.c MATCH
 compound-010-xor-assign.c MATCH
 compound-011-assert-true.libc.c MATCH
 compound-012-assert-expr.libc.c MATCH
+# D22, tray 105. The count cannot change the promoted type of the
+# left operand. 013-018 differ from pristine and have B10 verdict pins.
+compound-013-shr-wide-count.c UB_MATCH
+compound-014-shl-wide-count.c UB_MATCH
+compound-015-shr-promoted-width.c UB_MATCH
+compound-016-shl-negative-left.c UB_MATCH
+compound-017-shl-promoted-overflow.c UB_MATCH
+compound-018-shr-signed-negative.c MATCH
+compound-019-shift-conversions.c MATCH
+compound-020-shr-negative-count.c UB_MATCH
+compound-021-shr-plain.c UB_MATCH
+compound-022-shl-plain.c UB_MATCH
 conv-001-signed-to-unsigned.c MATCH
 conv-002-unsigned-to-signed.c MATCH
 conv-003-narrow-int.c MATCH

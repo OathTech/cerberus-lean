@@ -2639,6 +2639,11 @@ end
                           gty1
                         else
                           GenTypesAux.usual_arithmetic gty1 gty2
+                    (* Fork, tray 105. The synthesized shift has the same result
+                       type as a plain shift (genTyping.lem, C17 6.5.7#3 and
+                       6.5.16.2#3). Its count is promoted independently. *)
+                    | A.Shl -> GenTypesAux.integer_promote gty1
+                    | A.Shr -> GenTypesAux.integer_promote gty1
                     | _ ->
                         GenTypesAux.usual_arithmetic gty1 gty2
                   end )

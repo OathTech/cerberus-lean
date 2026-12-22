@@ -86,7 +86,7 @@ bounded inspection. It does not show that the shipped runtime is free
 of capture. The libc Core dump follows `parseFile` with its separate
 [quotation hygiene checks](2026-10-26_quotation-hygiene-record.md).
 
-**Recommendation.** Address the confirmed failure first. Give local
+**Original recommendation.** Address the confirmed failure first. Give local
 binders fresh identities and resolve occurrences in their lexical scope,
 preserving top-level and imported symbol identities. Cover initializers,
 patterns, arms, procedure parameters, continuations and the separate
@@ -97,13 +97,12 @@ for unsupported input is a possible interim policy.
 
 ## 2. Two shared upstream behaviours
 
-The [compound shift report](upstream-tray/105-compound-shift-count-width.md)
-gives a defined value for an undefined shift on all three engines. I would
-prioritize this behind the scope defect. Choose between a narrow attributed
-refusal and a shared typing fix for both compound shifts with paired plain
-shift controls. A fix changes the upstream contract. The usual arithmetic
-conversions in the compound-assignment path explain why the width of the
-count matters.
+**Update on `fix/customer-correctness`.** The [shared shift repair](2026-12-21_compound-shifts-record.md)
+resolves [105](upstream-tray/105-compound-shift-count-width.md).
+All three engines previously gave a defined value for an undefined
+shift. The fork now applies the ordinary shift rule to both compound
+operators. Only the promoted left operand determines width and
+signedness. Paired ordinary shifts serve as controls.
 
 The [atomic conversion report](upstream-tray/106-atomic-value-conversion.md)
 has two assertion failures. The processes already stop. Keep that behaviour

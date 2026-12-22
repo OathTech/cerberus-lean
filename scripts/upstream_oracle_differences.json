@@ -808,6 +808,96 @@
         "stdout_sha256": "d241d1e6baf0ac9cd9c61df057f20faded69b95fb0ccd724250a017d8f3cdbbf",
         "diagnostic_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
       }
+    },
+    "coverage/compound/compound-013-shr-wide-count.c": {
+      "class": "shared-model-fix",
+      "citation": "lean_frontend/docs/upstream-tray/105-compound-shift-count-width.md",
+      "rationale": "Pristine returns 0 for x >>= 40LL with x initially 200. The promoted int is 32 bits, so the count is out of range (C17 6.5.7p3).",
+      "upstream": {
+        "status": 0,
+        "stdout_sha256": "7545e238796d4104f178965d612abdf2dcfe2f580513fbde5b41b6800308522f",
+        "diagnostic_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "fork": {
+        "status": 1,
+        "stdout_sha256": "2a12f9491e49962b6e5bf56f1f512462e11df02f9a211c5e163cbbdd7f1f50a7",
+        "diagnostic_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      }
+    },
+    "coverage/compound/compound-014-shl-wide-count.c": {
+      "class": "shared-model-fix",
+      "citation": "lean_frontend/docs/upstream-tray/105-compound-shift-count-width.md",
+      "rationale": "Pristine returns 0 for x <<= 40LL with x initially 200u. The promoted unsigned int is 32 bits, so the count is out of range (C17 6.5.7p3).",
+      "upstream": {
+        "status": 0,
+        "stdout_sha256": "7545e238796d4104f178965d612abdf2dcfe2f580513fbde5b41b6800308522f",
+        "diagnostic_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "fork": {
+        "status": 1,
+        "stdout_sha256": "2a12f9491e49962b6e5bf56f1f512462e11df02f9a211c5e163cbbdd7f1f50a7",
+        "diagnostic_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      }
+    },
+    "coverage/compound/compound-015-shr-promoted-width.c": {
+      "class": "shared-model-fix",
+      "citation": "lean_frontend/docs/upstream-tray/105-compound-shift-count-width.md",
+      "rationale": "Pristine returns 0. The unsigned char promotes to int and a count equal to its 32-bit width is too large, even for an unsigned long long count (C17 6.5.7p3).",
+      "upstream": {
+        "status": 0,
+        "stdout_sha256": "7545e238796d4104f178965d612abdf2dcfe2f580513fbde5b41b6800308522f",
+        "diagnostic_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "fork": {
+        "status": 1,
+        "stdout_sha256": "2a12f9491e49962b6e5bf56f1f512462e11df02f9a211c5e163cbbdd7f1f50a7",
+        "diagnostic_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      }
+    },
+    "coverage/compound/compound-016-shl-negative-left.c": {
+      "class": "shared-model-fix",
+      "citation": "lean_frontend/docs/upstream-tray/105-compound-shift-count-width.md",
+      "rationale": "Pristine returns -6. An unsigned count does not make the negative int left operand unsigned. Its left shift is undefined (C17 6.5.7p3-4).",
+      "upstream": {
+        "status": 0,
+        "stdout_sha256": "3d5f60e4d0902a2af2668e846f5a31c63dcbdb3b171d1fb55bdef8329a2e5898",
+        "diagnostic_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "fork": {
+        "status": 1,
+        "stdout_sha256": "29a8e0e09da70e25d8655002b04d4a252c6e372b8c658c40ce985639db4002cd",
+        "diagnostic_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      }
+    },
+    "coverage/compound/compound-017-shl-promoted-overflow.c": {
+      "class": "shared-model-fix",
+      "citation": "lean_frontend/docs/upstream-tray/105-compound-shift-count-width.md",
+      "rationale": "Pristine returns 0. The unsigned short promotes to int and 32768 times 65536 is unrepresentable in that type before conversion back to unsigned short (C17 6.5.7p3-4).",
+      "upstream": {
+        "status": 0,
+        "stdout_sha256": "7545e238796d4104f178965d612abdf2dcfe2f580513fbde5b41b6800308522f",
+        "diagnostic_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "fork": {
+        "status": 1,
+        "stdout_sha256": "0b22e0ae280b4b42f7ed97f9cc6e93857db5ee195f23863d780899ae50e7a183",
+        "diagnostic_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      }
+    },
+    "coverage/compound/compound-018-shr-signed-negative.c": {
+      "class": "shared-model-fix",
+      "citation": "lean_frontend/docs/upstream-tray/105-compound-shift-count-width.md",
+      "rationale": "Pristine returns -1. The unsigned count does not change the signed int result type. The implementation-defined shift of -3 right by 1 gives -2, as for the ordinary shift (C17 6.5.7p3, p5).",
+      "upstream": {
+        "status": 0,
+        "stdout_sha256": "671cf776cc190fafd707e6fdb3e24370d4f7df960818ac0a3532fcbcf8b9a011",
+        "diagnostic_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "fork": {
+        "status": 0,
+        "stdout_sha256": "31d830147677be470482993072f572f237cbb31475bbfcb9dd0a4bbe11d490f9",
+        "diagnostic_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      }
     }
   }
 }
