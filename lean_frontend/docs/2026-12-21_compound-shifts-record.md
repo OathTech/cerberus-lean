@@ -69,7 +69,49 @@ of an assignment, a subscripted lvalue, pointer addition and integer
 multiplication. Thirteen compound cases differed from the corresponding
 ordinary form before the repair. No other result needed to change.
 
-For a reproducible wider comparison, use the following Cartesian product.
+To reproduce the small comparison, declare x with the given type and k
+with the type indicated by the suffix or cast. Write each shift as
+`x op= k` and `x = x op k`. Return x, except for the two defined large
+left shifts. For `3u << 31` return `x == 2147483648u` and for
+`1ULL << 40` return `x == 1099511627776ULL`. Compare the ordinary and
+compound results and UB names on each driver using the flags below.
+
+| Left type | Initial x | Shift | k initializers, each in a separate pair |
+| --- | --- | --- | --- |
+| `int` | `200` | `>>` | `40LL`, `40`, `3LL`, `32ULL` |
+| `unsigned` | `200` | `<<` | `40LL` |
+| `unsigned` | `3` | `<<` | `31LL` |
+| `unsigned` | `0x80000000u` | `>>` | `31LL` |
+| `unsigned` | `1` | `<<` | `32LL`, `18446744073709551615ULL` |
+| `unsigned` | `7` | `<<` | `-1LL` |
+| `int` | `7` | `>>` | `-1LL` |
+| `int` | `-3` | `<<` | `1u`, `1ULL` |
+| `int` | `1` | `<<` | `31LL`, `31u` |
+| `unsigned short` | `32768` | `<<` | `16LL` |
+| `unsigned char` | `129` | `<<` | `1LL` |
+| `unsigned char` | `1` | `<<` | `8LL` |
+| `unsigned char` | `129` | `>>` | `8ULL` |
+| `_Bool` | `1` | `<<` | `2LL` |
+| `int` | `-3` | `>>` | `1u`, `1ULL` |
+| `long long` | `1099511627776LL` | `>>` | `(unsigned char)40` |
+| `unsigned long long` | `1` | `<<` | `(unsigned char)40` |
+| `unsigned long` | `1` | `>>` | `64` |
+| `unsigned` | `3` | `>>` | `4294967296ULL` |
+| `signed short` | `-7` | `>>` | `1u` |
+| `enum Kind { a=0, b=200 }` | `b` | `>>` | `40LL` |
+
+Use these five control bodies in `int main(void)`, one at a time. Their
+expected return values are 142, 22, 8, 99 and −12 respectively.
+
+```c
+unsigned x = 7; long long k = 1; x <<= k++; return 10*x+k;
+unsigned char x=129; long long k=1; int y = (x <<= k); return 10*y+x;
+unsigned x[2]={17,99}; int i=0; long long k=1; x[i] >>= k; return x[0];
+int x[2]={7,99}; int *p = x; long long k=1; p += k; return *p;
+int x = -6; long long k = 2; x *= k; return x;
+```
+
+For the wider comparison use the following Cartesian product.
 Each pair consists of the same shift written as `x = x op k` and
 `x op= k` on an ordinary local. The inputs have no lvalue side effects.
 

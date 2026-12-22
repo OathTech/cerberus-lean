@@ -65,6 +65,37 @@ pointing `CERB_LEAN_BIN_OVERRIDE` at the built parent driver and running
 the witnesses without `--selftest` failed exactly the same-spelling case,
 returning 17. No override belongs in the ladder run.
 
+### Testing more binding forms
+
+I compared 216 small changes to a private copy of the runtime with the
+OCaml driver, the previous Lean binary and the corrected one. The new
+Lean and OCaml results agreed with the expected integers in every case.
+The parent returned a wrong number in 24 cases per convention, all with
+the same spelling. The 54 distinct-name controls per convention agreed
+on the parent too.
+
+Use the same C file, driver arguments and body replacement as in the
+[reproduction](2026-12-21_customer-backlog-open.md#1-scope-in-the-core-reader-5).
+Repeat with `--switches=inner_arg_temps` on both drivers and replace
+the body in `std_inner_arg_temps.core` instead. For each run, keep the
+installed runtime intact and replace the copied file in a temporary
+directory. The following recipe gives all the variants.
+
+1. Choose `z` to mean either `x` or `y`. Bind `x` to 42 with a let,
+   weak sequence or strong sequence. Use `pure(42)` for the sequences.
+2. For each outer choice, try the same three binding forms for `z`
+   with initializer `x + 5`. Either return `Specified(z)` in its scope
+   (47), or put the inner binding in the input of a strong sequence
+   binding `used`. Have that input end with `pure(z)`. Return the
+   specified value of `x` (42), `used` (47) or `x + used` (89).
+3. For each outer choice, also check six different inputs binding
+   `used`, always returning the specified sum. Match `Specified(x + 5)`
+   on `Specified(z: integer)` in a pure case and an effectful case.
+   In another effectful case rebind `z` strongly to `z + 1` and return
+   `z - 1`. Match `(x, x + 5)` against a wildcard then `z`. Use a
+   strong binding of `z` in the taken arm of an if. Finally use a pure
+   let inside `pure`. Each input should produce 47.
+
 ## Quotation review
 
 With the original and new binaries I generated both standalone literals

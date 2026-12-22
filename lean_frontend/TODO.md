@@ -79,6 +79,7 @@ the remaining choices back for discussion. The numbers below are the customer's.
 [initial filing](docs/2026-12-21_customer-issues-triage.md), the
 [implementation and checks](docs/2026-12-21_customer-backlog-record.md) and the
 [open cases with reproductions](docs/2026-12-21_customer-backlog-open.md).
+The [scope and shift validation](docs/2026-12-22_customer-correctness-validation.md) covers both priority fixes.
 
 - **Core library scope (5) on `fix/customer-correctness`.** The library reader assigns
   fresh identities to local binders. The nested control returns 42 on both drivers.

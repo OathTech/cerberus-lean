@@ -1,6 +1,9 @@
 # Lem Lean backend handoff for Cerberus issues 10, 11 and 12a
 
 These tasks live in **lem-lean**. No customer files are needed.
+The Lem team has a separate candidate. Compare it with the original
+work below before applying any patch. Cerberus integration is separate.
+
 The Cerberus reference revision is
 `da4287b09973cd901b599a44eff5a72854c209b5`. It pins lem-lean at
 `2220010bc25f0c5682d8200f016e786ee66d65c6`. The local Lem branch
@@ -39,7 +42,7 @@ for the explicit argument would break union layout. The desired generated
 call passes only the enum reader before the three ordinary arguments and
 preserves fuel.
 
-[AGENT 2026-12-21] Suggested design for review in Lem:
+[AGENT 2026-12-21] The following design is proposed for review in Lem.
 
 - Add opt-in syntax to select ordinary readers for an extern consumer.
   Keep the existing unqualified form passing *all* readers. Keep
@@ -86,9 +89,8 @@ theorem `Fmap.fmapMember_eq_isSome` and tests partial application.
 The target in `library/map.lem` is `fmapMember` in `lean-lib/LemLib.lean`.
 It returns false for an empty map and otherwise asks whether
 `Pmap.find? c k m` returned a value using the map's own comparator.
-Review comparator
-semantics, the non-Lean listing changes and the tests before integrating
-in the canonical Lem checkout. The record includes the reviewed diff
+Review comparator semantics, the non-Lean listing changes and the tests
+before integrating in the canonical Lem checkout. The record includes the reviewed diff
 breakdown and validation commands. The Cerberus experiment used an
 isolated dependency override. The shipped consumer still uses its old pin.
 
@@ -102,7 +104,7 @@ merge and `(1,0)` when it is skipped. To reproduce, start two empty
 maps with that comparator. Insert `(1,0)` then `(0,0)` into A with
 values 0, and `(2,1)` then `(1,1)` into B with values 1. Compare
 the keys of `(A ∪ ∅) ∪ B` with `A ∪ B` using `Pmap.bindings_list`.
-Returning the input map directly
-would change observable behaviour. Keep the traversal unless an alternative
-preserves that distinction as well as values and ordering. The other
-parts of issue 12 concern Cerberus linking and driver code.
+Returning the input map directly would change observable behaviour.
+Keep the traversal unless an alternative preserves that distinction as
+well as values and ordering. The other parts of issue 12 concern
+Cerberus linking and driver code.
