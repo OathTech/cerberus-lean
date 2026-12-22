@@ -200,6 +200,10 @@ def printUndefinedLine (ub : String) (stderr : String) (loc : String) : IO Unit 
     A call entry takes integer arguments. Otherwise the program starts at main
     with "cmdname" prepended to progArgs.
 
+    Clients must validate inputs before linking. In particular, apply
+    Main.refuseLibraryLocations or its equivalent at Cabs import, when the
+    runtime root and original source paths are still available.
+
     This is a process entry point. Admission refusals write to stderr and exit
     2. Launch with LEAN_ABORT_ON_PANIC=1. In batch mode all UB payloads are
     checked before the first verdict or node label is emitted. -/

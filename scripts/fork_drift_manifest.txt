@@ -296,6 +296,10 @@
 # Retire once upstream fixes the intermediate type of compound shifts.
 # frontend/model/translation.lem 0c581b34... -> 94baff8f...
 # translation.ml f68b917c... -> 26fb6df6...
+# 2026-12-22, tray 61. The D13 comment now records the unstable-address
+# case. Only those comment lines change in the model and both outputs.
+# frontend/model/translation.lem 94baff8f... -> a6ef7429...
+# translation.ml 26fb6df6... -> 5ec3f31f...
 [meta]
 merge-base=c3ff8c53f05982745f9b3a10b3d05442e214bcb5
 lem-pin=2220010bc25f0c5682d8200f016e786ee66d65c6
@@ -477,7 +481,7 @@ util/cerb_location.ml
 100644 d81120f3449bd1c2d1b2aa76a18c98b430b229980de2419a524a202db6f9636e frontend/model/state_exception_undefined.lem
 100644 4996c0a1b774bbd205b8aede4cb715314af33087279477adab4fc7721335780c frontend/model/std.lem
 100644 788193cf8aacf36dcc1bf6e89c0f10b5cfc94c61ac349ad870900c7570037492 frontend/model/symbol.lem
-100644 94baff8f0f04f2045b1b515b6a59a9f4345d4127a72f2ecd1cb2a00713521684 frontend/model/translation.lem
+100644 a6ef74296ea747f91a0a5aa40ec1918229ed7049403406f2bbaedd6c957ce325 frontend/model/translation.lem
 100644 1a86d76d73ca9782e0d2ad80146ab753894cb4507f7f1785c5bdc69962343197 frontend/model/translation_aux.lem
 100644 fc1a44000a799029e9f474e635f128e5b8965c7598c1f75f6c742743c04a63fd frontend/model/translation_effect.lem
 100644 9427c936dcfe2bb47a984c6d73db12bf1c7012bb85b0b63156b5edececf9bf7c frontend/model/utils.lem
@@ -544,7 +548,7 @@ fe79f83fe9ae4b52448fa88935cf88df2a4d8e5b3b01b599f3e6585b5fd578e3 implementation.
 c1ee61917e12017392721248b79ce41340272da5d86f01f0b713812a0fb6f1af mini_pipeline.ml
 6cc50123c4727ca848299fc38a7f62c889acd6e5f5c1ce5a5c732b52e9abd05c monadic_parsing.ml
 fa725f3e09e5ae317d685fda82c4be9dcfeca9a99ed47b1ebb4f2dd6a0a343b6 symbol.ml
-26fb6df6f2f3034f9517d226e096ed9fc0166760ec48a65607611de5dcd5dd36 translation.ml
+5ec3f31f6c920ee6ee8ce077ef7fcd97a0ba14e3a8c1ecfd0fcb367af27e8b2f translation.ml
 7830dd06afde7a9b7aa3683086adc454a2d3c1eeca52c60752ad7e42887b9d53 translation_effect.ml
 [expected-cosmetic]
 e0a1740dc4f5a18b91e7d6cc7cde9d5f4189e74ab9ed2c2217fdc8c4dac9a185 cmm_csem.ml

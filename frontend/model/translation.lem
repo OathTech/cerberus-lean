@@ -1393,9 +1393,9 @@ type expr_ctx =
    over e1 decides the refusal. It over-approximates: every call counts (pure or not, the second
    copy calls it again) and the operands of sizeof and _Generic are walked though C does not
    evaluate them. It does NOT count a read of a volatile object inside the lvalue's address
-   computation (Cerberus gives volatile no semantics beyond the qualifier; the duplicated read
-   is value-identical and verdict-neutral): a declared under-approximation against C17
-   5.1.2.3#2. Exhaustive on purpose: a new Ail constructor must be classed here, never defaulted
+   computation (an under-approximation against C17 5.1.2.3#2). Even a nonvolatile index
+   can change between the two reads when a right-hand call writes it (tray 61).
+   Exhaustive on purpose: a new Ail constructor must be classed here, never defaulted
    to "pure". The refusal below is a pure `error`, not E.record_error_at: the constant-expression
    mini-run (mini_pipeline.lem:181) runs the elaboration with plain runElabM and would discard
    a recorded error (measured on the GNU ?: arm: a `case (3 ?: 4):` label dies with an unrelated

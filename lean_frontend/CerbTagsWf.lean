@@ -48,10 +48,10 @@
   it the fuel-free wrapper may EXHAUST (the loud sentinel), as the oracle
   itself loops or overflows its stack there.
 
-  Everything here is stated over the LOOKUP the code performs (`lookup`:
-  CerbMem's `(fmapElements m).find? (symbolEquality · tag)` — digest+nat,
-  description-insensitive; impl_mem.ml's `Pmap.find tag_sym tagDefs`), never
-  over the map's internal representation, so no comparator law is needed.
+  Everything here is stated over the lookup the code performs. It walks
+  the tree with the table's own comparator, as in impl_mem.ml's
+  `Pmap.find tag_sym tagDefs`. Generated tables order by digest and number,
+  ignoring the description. The rank arguments need no comparator law.
   Ranks are on the looked-up ENTRIES (the stored `Loc × tag_definition`
   values), not on symbols: two symbols that resolve to the same entry share
   its rank by construction.

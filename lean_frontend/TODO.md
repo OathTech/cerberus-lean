@@ -79,7 +79,8 @@ the remaining choices back for discussion. The numbers below are the customer's.
 [initial filing](docs/2026-12-21_customer-issues-triage.md), the
 [implementation and checks](docs/2026-12-21_customer-backlog-record.md) and the
 [open cases with reproductions](docs/2026-12-21_customer-backlog-open.md).
-The [scope and shift validation](docs/2026-12-22_customer-correctness-validation.md) covers both priority fixes.
+The [initial validation](docs/2026-12-22_customer-correctness-validation.md) covers both priority fixes.
+The [pre-merge review](docs/2026-12-22_customer-premerge-review.md) records the follow-up fixes and remaining limits.
 
 - **Core library scope (5) on `fix/customer-correctness`.** The library reader assigns
   fresh identities to local binders. The nested control returns 42 on both drivers.
@@ -87,10 +88,14 @@ The [scope and shift validation](docs/2026-12-22_customer-correctness-validation
   [Checks and limits](docs/2026-12-21_core-library-scopes-record.md).
 - **Compound shifts on `fix/customer-correctness` (D22).** [Tray 105](docs/upstream-tray/105-compound-shift-count-width.md)
   is fixed in the shared model. [Consumer impact](docs/2026-12-21_consumer-note-compound-shifts.md).
+  Two [shared assignment defects](docs/upstream-tray/61-compound-assignment-duplicates-left-operand.md#when-the-right-operand-changes-the-address)
+  remain. A call can change which object is designated or interrupt a
+  compound update on a single object. Both can give extra results and false
+  UB. The D13 refusal detects neither.
   The two atomic conversion crashes in [tray 106](docs/upstream-tray/106-atomic-value-conversion.md)
   remain open. Both refinedc-lean reports are local drafts.
 - **On the work branch (1, 4, 7, 8, parts of 10 and 12).** Indexed dead allocations,
-  tree lookups, smaller layout costs and linear compatibility fuel computation, refusal
+  tree lookups, smaller layout costs and compatibility fuel without pair enumeration, refusal
   constructors distinct from fuel, a linked-file library entry, a one-table layout path,
   and direct key checks for linking and name selection.
   [Consumer migration](docs/2026-12-21_consumer-note-customer-backlog.md).

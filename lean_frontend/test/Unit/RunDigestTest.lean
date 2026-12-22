@@ -10,13 +10,6 @@ namespace RunDigestTest
 
 set_option autoImplicit false
 
--- This executable provides its own main. Importing the linked-file runner
--- must bring in neither the CLI entry point nor an ambient driver configuration.
-example [LemFuel] [CerberusImpl.ImplProfile] [CerbGlobal.Switches]
-    (top : Int) (supply : Nat) (units : List (String × translation_unit)) (f : file Unit) :
-    IO UInt8 :=
-  runLinked true false top none false [] supply (runDigest units) f
-
 def symDigest : sym → String
   | Symbol d _ _ => d
 
@@ -62,11 +55,13 @@ theorem fixture_entry_digest :
 
 -- T5: a small Core file literal, both entry variants, both core-state
 -- constructors, and the actual run-mint operation (including field preservation).
-def emptyFile : file core_run_annotation :=
+private def emptyProgram {α : Type} : file α :=
   { main := none, calling_convention0 := default,
     tagDefs := fmapEmpty, enumDefs := fmapEmpty, stdlib := fmapEmpty,
     impl0 := fmapEmpty, globs := [], funs := fmapEmpty, extern := fmapEmpty,
     funinfo := fmapEmpty, loop_attributes1 := fmapEmpty, visible_objects_env0 := fmapEmpty }
+
+def emptyFile : file core_run_annotation := emptyProgram
 
 def entry (sup : Nat) (top : Int) (d : String) : driver_state :=
   (initial_driver_state sup top d emptyFile CerbFS.fs_initial_state).1
@@ -142,9 +137,56 @@ example (n : Nat) : sym := fresh_given_int n
 #guard_msgs in
 #print axioms mint_preserves_digest
 
+-- Exercise the exported runner directly. The CLI has its own admission
+-- checks, and runLinked exits the process on refusal, so run each case
+-- as a child of this test with a different caller configuration.
+def directCall (fuel : Nat) (validTop : Int) (test : String) : IO UInt8 := do
+  let switches : List CerbGlobal.CerbSwitch := match test with
+    | "switches" => [.forbid_nullptr_free]
+    | "convention" | "call" => [.inner_arg_temps]
+    | _ => []
+  let top : Int := match test with
+    | "zero" => 0
+    | "wide" => addressSpaceLimit
+    | _ => validTop
+  let input : file Unit := emptyProgram
+  let linked := if test == "call" then { input with calling_convention0 := Inner_arg_callconv }
+                else input
+  let target := if test == "call" then some ("f", []) else none
+  @runLinked ⟨fuel⟩ CerberusImpl.defaultImpl ⟨switches⟩ true false top target false [] 0 fixtureDigest linked
+
+def checkDirectCalls (fuel : Nat) (top : Int) : IO Unit := do
+  let exe ← IO.appPath
+  for (test, reason) in [
+      ("abort", "LEAN_ABORT_ON_PANIC is not set"),
+      ("switches", "unsupported switch set"),
+      ("convention", "calling convention disagrees"),
+      ("call", "inner_arg_temps is unsupported by CerbCall"),
+      ("zero", "address-space top 0 is outside"),
+      ("wide", "is outside the pointer domain"),
+      ("control", "no startup function was declared")] do
+    let flag := if test == "abort" then none else some "1"
+    let output ← IO.Process.output {
+      cmd := exe.toString
+      args := #[toString fuel, toString top, "--direct", test]
+      env := #[("LEAN_ABORT_ON_PANIC", flag)] }
+    let ok := if test == "control" then
+        output.exitCode == 1 && output.stdout.contains reason
+      else
+        output.exitCode == 2 && output.stdout.isEmpty && output.stderr.contains reason
+    unless ok do
+      throw (IO.userError s!"runLinked {test} returned {output.exitCode}: {output.stdout} {output.stderr}")
+
 end RunDigestTest
 
-def main : IO UInt32 := do
+def main (args : List String) : IO UInt32 := do
+  let f :: t :: rest := args | throw (IO.userError "run-digest-test requires fuel and address-space top")
+  let some fuel := f.toNat? | throw (IO.userError "invalid fuel")
+  let some top := t.toInt? | throw (IO.userError "invalid address-space top")
+  if let ["--direct", test] := rest then return (← RunDigestTest.directCall fuel top test).toUInt32
+  unless rest.isEmpty do throw (IO.userError "unexpected arguments to run-digest-test")
+  RunDigestTest.checkDirectCalls fuel top
+  IO.println "Direct runLinked guards and empty-program control passed"
   let fixture ← IO.FS.readFile "../tests/fixtures/001-return-literal/cabs.json"
   match CabsImport.parseJson fixture with
   | .error e =>

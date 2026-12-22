@@ -60,6 +60,91 @@ one-binding elaboration. Of the corpora the fork's lanes walk, one gcc-torture p
 `gcc.c-torture/execute/990222-1.c` (`while ((*--ptr += 1) > '9') *ptr = '0';`), which upstream reports as
 `UB035_unsequenced_race` — a second, real-code witness for the "Description" above.
 
+## When the right operand changes the address
+
+[AGENT 2026-12-22] The address can change even if the left expression
+has no side effect. This case passes the fork's D13 guard. The two
+evaluations can read one element and write a different one.
+
+```c
+int i;
+long long f(void) { i = 1; return 1; }
+int main(void) {
+    int a[2] = {1, 3};
+    a[i] <<= f();
+    return a[0] * a[1];
+}
+```
+
+Run `cerberus --nolibc --exec --batch --mode=exhaustive file.c`.
+The call body is indeterminately sequenced with respect to the caller's
+other evaluations. The lvalue is evaluated once (C17 6.5.2.2 ¶10 and
+6.5.16.2 ¶3, also in [N1570](../../../tools/n1570.html)). The call
+can change which element doubles. Either choice gives a product of 6.
+
+Derived counts from pristine `c3ff8c53f`, fork OCaml and Lean at
+`cf8d89b07` with the default implementation, 34 traces per driver
+and program. All three produced the same counts.
+
+| Operation and result expression | Correct result (observed traces) | Extra results (observed traces) |
+|---|---:|---|
+| Above | 6 (29 traces) | 2 (3), 18 (2) |
+| Start from `{2, 6}` and use `>>=`, same product | 6 (29) | 2 (3), 18 (2) |
+| Start from `{1, 3}` and use `+=`, return `a[0]+a[1]` | 5 (29) | 3 (3), 7 (2) |
+
+Replacing the last line of the shift examples with
+`return 4 / (a[0] * a[1] - 2);` gives three false
+`UB045a_division_by_zero` verdicts and two results of 0 on each
+driver. The remaining 29 traces return the required 1.
+The same counts occur for `+=` with `return 2 / (a[0] + a[1] - 3);`.
+Removing `i = 1;` from the first program gives 6 on all 34 traces per
+driver. Making `i` volatile leaves the original counts unchanged.
+
+Binding the destination once must preserve the possible orders with
+the right operand. The [shift type correction](105-compound-shift-count-width.md)
+does not address this. The fork mirrors this upstream defect without a diagnostic.
+
+## When a call interrupts a compound assignment
+
+The other part of C17 6.5.16.2 ¶3 applies even when the destination
+is fixed. Relative to an indeterminately sequenced call, a compound
+assignment is a single evaluation. See also 6.5.2.2 ¶10 in
+[N1570](../../../tools/n1570.html).
+
+```c
+int x = 3;
+int f(void) { x = 2; return 0; }
+int main(void) {
+    int y = (x <<= 1LL) + f();
+    return 10 * x + y;
+}
+```
+
+Calling `f` first gives 44. Calling it last gives 26. The extra 66
+requires reading 3, calling `f`, then writing 6. The address never
+changes. Binding it once cannot by itself enforce this rule.
+
+Derived results from the same exhaustive command as above on 2026-12-22.
+Pristine, fork OCaml and Lean each produced each of these values once.
+Changing `1LL` to `1` or `1u` gave the same results.
+
+| Expression | Initial `x` | `x` written by `f` | Permitted | Extra |
+|---|---:|---:|---|---:|
+| `(x <<= 1LL) + f()` | 3 | 2 | 44, 26 | 66 |
+| `(x >>= 1LL) + f()` | 6 | 4 | 22, 43 | 33 |
+| `(x += 1LL) + f()` | 3 | 2 | 33, 24 | 44 |
+
+Replacing the last statement of the first program with
+`return x == 6 ? 1 / (6 - x) : 1;` gives 1 twice and a false
+`UB045a_division_by_zero` once. Each explicitly sequenced initializer,
+`(f(), (x <<= 1LL))` or `((x <<= 1LL), f())`, gives only 1. Removing
+the assignment in `f` makes the division by zero real on all three traces.
+
+The two defects can also combine. In the first array example, let
+`f` set `i` and return 0. Use `int y = (a[i] <<= 1LL) + f();` before
+returning the product. All three drivers give 6 on 39 traces and
+the impossible products 2 and 18 on three and two traces respectively.
+
 ## Related finding, not fixed in the fork: the GNU `?:` arm's `record_error_at` is discarded by the mini-run
 
 `translation.lem` :2318-2321 (the `AilEcond e1 Nothing e3` arm) refuses the GNU `?:` operator through

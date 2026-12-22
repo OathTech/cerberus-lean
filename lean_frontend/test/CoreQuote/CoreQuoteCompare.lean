@@ -12,10 +12,10 @@ def original [LemFuel] [CerberusImpl.ImplProfile] [CerbGlobal.Switches] (mode : 
     IO (file core_run_annotation) := do
   let runtime := "_build/install/default/lib/cerberus-lib/runtime"
   let stdPath := runtime ++ "/libcore/" ++ CerbDriverConfig.stdCoreName
-  let library ← unwrap (CoreParser.parseLibraryFile stdPath (← IO.FS.readFile stdPath))
+  let library ← unwrap (CoreParser.parseStdFile stdPath (← IO.FS.readFile stdPath))
   let (names, stdFuns) := loadCoreStdlib library
   let implPath := runtime ++ "/libcore/impls/gcc_4.9.0_x86_64-apple-darwin10.8.0.impl"
-  let implFile ← unwrap (CoreParser.parseLibraryFile implPath (← IO.FS.readFile implPath))
+  let implFile ← unwrap (CoreParser.parseImplFile library implPath (← IO.FS.readFile implPath))
   let impl := loadCoreImpl implFile
   require (mode == "tu" || mode == "libc" || mode == "linked") s!"unknown pipeline mode {mode}"
   let mut files := []

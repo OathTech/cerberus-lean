@@ -89,8 +89,10 @@ the lvalue copy elaborates to `pure(v)` — an address, no access — and only t
 6.5.16.2#3 requires. The duplication bites only on loads inside the address computation: for `volatile int i; a[i] +=
 2` the Core loads `i` twice (lines 28 and 60 of `proc main`) and `a[i]` once (line 81). Cerberus gives `volatile` no
 semantics beyond the qualifier (outside `ctype.lem` it appears only in UB 6.7.3#6 and an implementation-defined
-placeholder; no memory-model arm, no event, no concurrency), so the second read is value-identical and verdict-neutral
-(two reads never race; a store inside `e1` is refused). Against C17 5.1.2.3#2, which makes a volatile access a side
+placeholder, no memory-model arm, no event, no concurrency). The second read was value-identical in this control.
+**Correction, 2026-12-22.** A right-hand call can change the subscript between reads, even with an ordinary
+index. [Tray 61](upstream-tray/61-compound-assignment-duplicates-left-operand.md#when-the-right-operand-changes-the-address)
+gives examples with extra results and false UB. Against C17 5.1.2.3#2, which makes a volatile access a side
 effect, this is a declared under-approximation (CONTRACT D13, SUPPORTED); the one observable is the WP0 load/store
 receipt instrument. The strict reading would have refused every csmith program (derived: 1669 of 1669 contain
 `volatile`), which is the operator's standing reason not to refuse where a refusal kills a lot of code

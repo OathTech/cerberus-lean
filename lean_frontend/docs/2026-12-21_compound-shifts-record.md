@@ -24,7 +24,10 @@ assignment still converts back.
 
 The code still duplicates lvalue evaluation and part of the typing
 logic. The existing D13 guard refuses side effects in the lvalue before
-this translation.
+this translation. It misses a right-hand call that changes the address
+computed by an otherwise side-effect-free lvalue. Even a fixed destination
+can be modified by a call between the read and write. See the [two review
+cases in tray 61](upstream-tray/61-compound-assignment-duplicates-left-operand.md#when-the-right-operand-changes-the-address).
 The local upstream snapshot `9d49d3bc0` still has the same fallback in
 `translation.lem` and left promotion in `genTyping.lem` (source check
 only, no fetch). The executed pristine reference is `c3ff8c53f`.

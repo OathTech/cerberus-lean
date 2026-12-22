@@ -102,7 +102,9 @@ resolves [105](upstream-tray/105-compound-shift-count-width.md).
 All three engines previously gave a defined value for an undefined
 shift. The fork now applies the ordinary shift rule to both compound
 operators. Only the promoted left operand determines width and
-signedness. Paired ordinary shifts serve as controls.
+signedness. Paired ordinary shifts serve as controls. The review found
+two separate [compound-assignment defects](upstream-tray/61-compound-assignment-duplicates-left-operand.md#when-the-right-operand-changes-the-address)
+involving calls. Neither has a runtime diagnostic.
 
 The [atomic conversion report](upstream-tray/106-atomic-value-conversion.md)
 has two assertion failures. The processes already stop. Keep that behaviour

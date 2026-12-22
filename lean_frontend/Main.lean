@@ -51,19 +51,18 @@ and the matched-mode lane, scripts/test_inner_arg_temps.sh. -/
 def loadCoreStdlib (stdFile : CoreParser.CoreFile) :
     Fmap String sym × fun_map Unit :=
   let allDecls := stdFile.funs ++ stdFile.procs ++ stdFile.builtins
-  -- Duplicate-key divergence (arc-5 audit 2, F4, documented-deliberate):
-  -- Lem_Map.fromList is a foldl of fmapAdd, so on duplicate ailnames the
-  -- LAST-in-file entry wins; OCaml's foldrM registration
-  -- (core_parser.mly:135-137 + register_ailname :157-159) makes the
-  -- FIRST-in-file entry win. std.core is ailname-duplicate-free
-  -- (verified), so this is unreachable today — see the capture-site note
-  -- in CoreParser.pCoreFileGo.
-  let ailnames : Fmap String sym := Lem_Map.fromList stdFile.ailnames
+  -- symbolify_std (core_parser.mly:999–1049) registers ailnames in
+  -- a right fold, so the first declaration wins. Keep the insertion
+  -- order for unique keys to preserve the shape of the quoted maps.
+  let ailnames : Fmap String sym :=
+    Lem_Map.fromList (stdFile.ailnames.eraseDupsBy (fun a b => a.1 == b.1))
   let funMap : fun_map Unit := Lem_Map.fromList allDecls
   (ailnames, funMap)
 
 /-- Convert impl declarations from a CoreParser.CoreFile into an impl map. -/
 def loadCoreImpl (implFile : CoreParser.CoreFile) : impl :=
+  -- Definitions likewise enter the OCaml map in a right fold
+  -- (core_parser.mly:901–916). A later entry cannot override the first.
   implFile.impls.foldl
     (fun acc (name, d) =>
       -- the name was validated against Implementation.impl_map when the
@@ -74,7 +73,10 @@ def loadCoreImpl (implFile : CoreParser.CoreFile) : impl :=
       let ic := match CoreParser.pImplConstant name with
         | .ok ic => ic
         | .error e => failwithI (CerbStop.render (.invariant (CerbStopSites.coreImplKey s!"Main.loadCoreImpl: {e}")))
-      fmapAddBy implementation_constant_compare ic d acc)
+      -- Compare resolved keys. For example, <bits_in_byte> and
+      -- <Characters.bits_in_byte> name the same implementation constant.
+      if (fmapLookupBy implementation_constant_compare ic acc).isSome then acc
+      else fmapAddBy implementation_constant_compare ic d acc)
     fmapEmpty
 
 /-! ## C-libc loading (`--libc`, arc-6 S1; the stitch reversed in zero-discrepancy Z3)
@@ -1165,9 +1167,9 @@ def runPipeline [LemFuel] [CerberusImpl.ImplProfile] [CerbGlobal.Switches] (runt
   unless ← System.FilePath.pathExists stdCorePath do
     refuseRuntime s!"couldn't find the Core standard library file (looked at: `{stdCorePath}'); the runtime was resolved from --runtime / CERB_INSTALL_PREFIX (DIR/lib/cerberus-lib/runtime)"
   let stdContent ← IO.FS.readFile stdCorePath
-  let stdFile ← match CoreParser.parseLibraryFile stdCorePath stdContent with
+  let stdFile ← match CoreParser.parseStdFile stdCorePath stdContent with
     | .ok f => pure f
-    | .error e => throw (IO.Error.userError s!"failed to parse {CerbDriverConfig.stdCoreName}: {e}")
+    | .error e => refuseRuntime s!"failed to parse {CerbDriverConfig.stdCoreName}: {e}"
   let allStdDecls := stdFile.funs ++ stdFile.procs ++ stdFile.builtins
   say s!"    raw: {stdFile.funs.length} fun, {stdFile.procs.length} proc, {stdFile.builtins.length} builtin = {allStdDecls.length} total"
   let (ailnames, stdFunMap) := loadCoreStdlib stdFile
@@ -1194,9 +1196,9 @@ def runPipeline [LemFuel] [CerberusImpl.ImplProfile] [CerbGlobal.Switches] (runt
   unless ← System.FilePath.pathExists implPath do
     refuseRuntime s!"couldn't find the implementation file (looked at: `{implPath}')"
   let implContent ← IO.FS.readFile implPath
-  let implFile ← match CoreParser.parseLibraryFile implPath implContent with
+  let implFile ← match CoreParser.parseImplFile stdFile implPath implContent with
     | .ok f => pure f
-    | .error e => throw (IO.Error.userError s!"failed to parse impl file: {e}")
+    | .error e => refuseRuntime s!"failed to parse impl file: {e}"
   let coreImpl := loadCoreImpl implFile
   say s!"    impl constants: {List.length (fmapElements coreImpl)} entries"
 

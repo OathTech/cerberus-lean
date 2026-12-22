@@ -121,6 +121,8 @@ for test in "${TESTS[@]}"; do
     if [[ "$test" == memory-access-test ]]; then test_args=(17 0 on); fi
     # PNVI arc S3: the suite fuel (no fuel numeral in test/Unit/PnviArmsTest.lean).
     if [[ "$test" == pnvi-arms-test ]]; then test_args=(17); fi
+    # Direct runLinked callers receive both fuel and a valid address-space top.
+    if [[ "$test" == run-digest-test ]]; then test_args=(17 65536); fi
     if [[ "$test" == core-quote-test ]]; then
         test_args=(--fuel 1000000)
         if [[ "$core_quote_libc" == 1 ]]; then test_args+=(--libc); fi

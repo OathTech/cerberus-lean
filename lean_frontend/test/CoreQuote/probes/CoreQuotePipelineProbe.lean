@@ -12,10 +12,10 @@ def run (fuel : Nat) (top : Int) (mode : String) : IO Unit := do
   IO.Process.setCurrentDir ".."
   let runtime := (← IO.currentDir).toString ++ "/_build/install/default/lib/cerberus-lib/runtime"
   let stdPath := runtime ++ "/libcore/std.core"
-  let std ← unwrap (CoreParser.parseLibraryFile stdPath (← IO.FS.readFile stdPath))
+  let std ← unwrap (CoreParser.parseStdFile stdPath (← IO.FS.readFile stdPath))
   let (names, stdFuns) := loadCoreStdlib std
   let implPath := runtime ++ "/libcore/impls/gcc_4.9.0_x86_64-apple-darwin10.8.0.impl"
-  let implFile ← unwrap (CoreParser.parseLibraryFile implPath (← IO.FS.readFile implPath))
+  let implFile ← unwrap (CoreParser.parseImplFile std implPath (← IO.FS.readFile implPath))
   let impl := loadCoreImpl implFile
   -- the default implementation profile is supplied explicitly (contract D20, 2026-11-22):
   -- `frontendTU` and `loadLibc` bind `[CerberusImpl.ImplProfile]` between the fuel and the switch set

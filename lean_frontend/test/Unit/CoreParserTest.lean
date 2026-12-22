@@ -174,20 +174,45 @@ private def actionScope : Except String Bool := do
     | throw "expected sequenced read-modify-write"
   return distinctLocals [a, old] && addr == a && old == update && after == a
 
-private def saveScope : Except String Bool := do
-  let f ← CoreParser.parseLibraryFile "std.core"
-    ("proc p (x: integer): eff integer := if True then run x(x) else " ++
-     "save x: integer (x: integer := x, x: integer := x) in pure(x)\n" ++
-     "proc q (): eff integer := save x: integer () in run x()")
-  let [(_, Proc _ _ _ [(a, _)] (Expr _ (Eif _ (Expr _ (Erun _ target [Pexpr _ _ (PEsym arg)])) tail))),
-       (_, Proc _ _ _ [] (Expr _ (Esave (other, _) [] (Expr _ (Erun _ again [])))))] := f.procs
-    | throw "expected forward and backward runs"
-  let (Expr _ (Esave (label, _)
-      [(b, (_, Pexpr _ _ (PEsym b0))), (c, (_, Pexpr _ _ (PEsym c0)))]
-      (Expr _ (Epure (Pexpr _ _ (PEsym body)))))) := tail
-    | throw "expected a save with two defaults"
-  return distinctLocals [a, b, c, label, other] && target == label && arg == a &&
-    b0 == a && c0 == a && body == c && other == again
+-- OCaml's typed value and member operations look up the tag via the
+-- same symbol environment as a local. Other type annotations do not.
+private def tagScope (library : Bool) : Except String Bool := do
+  let text :=
+    "fun f (x: integer): integer := ('struct x*', 'union x', " ++
+    "(struct x){.x = x}, (union x){.x = x}, member_shift(x, x, .x), " ++
+    "array_shift(x, 'struct x', x), NULL(struct x))\n" ++
+    "proc p (x: pointer): eff pointer := memop(PtrMemberShift[x, .x], x)"
+  let file ← if library then CoreParser.parseLibraryFile "std.core" text else CoreParser.parseFile text
+  let [(_, Fun _ [(x, _)] (Pexpr _ _ (PEctor Ctuple fields)))] := file.funs
+    | throw "expected a function returning a tuple"
+  let [Pexpr _ _ (PEval (Vctype (Ctype _ (Pointer _ (Ctype _ (Struct a)))))),
+       Pexpr _ _ (PEval (Vctype (Ctype _ (Union0 b)))),
+       Pexpr _ _ (PEstruct c [(_, Pexpr _ _ (PEsym val))]),
+       Pexpr _ _ (PEunion d _ _), Pexpr _ _ (PEmember_shift _ e _),
+       Pexpr _ _ (PEarray_shift _ (Ctype _ (Struct arrayTag)) _),
+       Pexpr _ _ (PEval (Vobject (OVpointer (.PV _ (.PVnull (Ctype _ (Struct nullTag)))))))] := fields
+    | throw "unexpected tag positions"
+  let [(_, Proc _ _ _ [(y, _)] (Expr _ (Ememop (PtrMemberShift h _) [Pexpr _ _ (PEsym arg)])))] :=
+    file.procs | throw "expected a member shift"
+  let raw := CoreParser.internSym "x"
+  return (if library then distinctLocals [x, y] else x == raw && y == raw) &&
+    [a, b, c, d, e, val].all (· == x) && h == y && arg == y && arrayTag == raw && nullTag == raw
+
+private def printedSequence : Except String Bool := do
+  -- In the dump, the outdented sequel is outside the inner let.
+  let f ← CoreParser.parseFile
+    ("proc p (): eff integer := let strong x: integer = pure(42) in\n" ++
+     "    let strong x: integer = pure(17) in\n      pure(Unit);\n    pure(x)")
+  let [(_, Proc _ _ _ [] (Expr _ (Esseq _ _ (Expr _ (Esseq _
+    (Expr _ (Esseq _ _ _)) (Expr _ (Epure (Pexpr _ _ (PEsym x)))))))))] := f.procs
+    | throw "expected the sequel outside the inner let"
+  return x == CoreParser.internSym "x"
+
+private def printedFunction : Except String Bool := do
+  let f ← CoreParser.parseFile "fun p (): pointer := Cfunction(f)"
+  let [(_, Fun _ [] (Pexpr _ _ (PEval (Vobject (OVpointer (.PV _ (.PVfunction s)))))))] := f.funs
+    | throw "expected a function pointer in the dump"
+  return s == CoreParser.internSym "f"
 
 private def libraryPair : Except String Bool := do
   let std ← CoreParser.parseLibraryFile "std.core"
@@ -213,18 +238,102 @@ def testLibraryScopes : TestM Unit := do
   assertEq "formals, pure let and independent case arms" pureScope true
   assertEq "sequence initializers, tuple binders, wildcard, proc identity" sequenceScope true
   assertEq "calls obey lexical scope, an unbound callee keeps its import ID" scopedCallees true
-  assertEq "seq_rmw binds in the update only" actionScope true
-  assertEq "procedure-wide labels, simultaneous defaults and save parameters" saveScope true
+  assertEq "seq_rmw binds in the update only during inspection" actionScope true
+  for op in ["seq_rmw", "seq_rmw_with_forward"] do
+    let src := "proc p (x: pointer): eff unit := " ++ op ++ "('signed int', x, x => x)"
+    assertOk ("printed " ++ op) (CoreParser.parseFile src)
+    match CoreParser.parseStdFile "s" src with
+    | .error msg =>
+      if msg.contains "tray 35" then pass ("refuse runtime " ++ op)
+      else fail_ op msg
+    | .ok _ => fail_ op "expected refusal in standard-library source"
+  assertEq "library tags follow ordinary lookup where the grammar requires it" (tagScope true) true
+  assertEq "dump retains name-interned tags" (tagScope false) true
+  assertEq "dump retains layout-sensitive sequencing" printedSequence true
+  assertEq "dump retains real function pointer values" printedFunction true
   assertEq "stdlib and impl locals are disjoint, imports and globals stay interned" libraryPair true
+  -- Full driver parsing checks all names, including untaken branches.
+  let std := "fun f (x: integer): integer := g(x)\nfun g (x: integer): integer := x"
+  assertOk "std names are visible before their definitions" (CoreParser.parseStdFile "s" std)
+  assertErr "duplicate std declaration" (CoreParser.parseStdFile "s" (std ++ "\n" ++ std))
+  for (label, body) in [
+      ("free local", "if True then 0 else x"),
+      ("free call", "if True then 0 else missing(0)"),
+      ("free type tag", "if are_compatible('struct t*', 'struct t*') then 0 else 1")] do
+    let src := "fun f (): integer := " ++ body
+    assertErr label (CoreParser.parseStdFile "s" src)
+  let impl := "fun <Integer.encode> (x: integer): integer := g(x)"
+  assertOk "impl imports a std function" (do
+    let cf ← CoreParser.parseStdFile "s" std
+    CoreParser.parseImplFile cf "i" impl)
+  assertErr "impl requires a visible import" (CoreParser.parseImplFile {} "i" impl)
+  let tag := "\ndef struct t := fld: 'signed int'"
+  let compareTags := "fun <Integer.encode> (): integer := if are_compatible('struct t*', 'struct t*') then 0 else 1"
+  assertOk "impl can refer to a later aggregate" (CoreParser.parseImplFile {} "i" (compareTags ++ tag))
+  assertErr "impl requires a declared tag" (CoreParser.parseImplFile {} "i" compareTags)
+  assertErr "impl rejects repeated tags" (CoreParser.parseImplFile {} "i" (compareTags ++ tag ++ tag))
+  assertErr "impl tag cannot redeclare std function" (do
+    let cf ← CoreParser.parseStdFile "s" std
+    CoreParser.parseImplFile cf "i" (impl ++ "\ndef union g := fld: 'signed int'"))
+  for name in ["inf", "nan", "wrapI_div", "catch_exceptional_condition_helper"] do
+    let src := "fun f (" ++ name ++ ": integer): integer := -" ++ name
+    assertOk ("runtime identifier " ++ name) (CoreParser.parseStdFile "s" src)
+    assertErr ("ambiguous printed identifier " ++ name) (CoreParser.parseFile src)
+  for name in ["wrapI_add", "catch_exceptional_condition_shr", "alloc", "neg", "_"] do
+    let src := "fun f (" ++ name ++ ": integer): integer := 1"
+    assertErr ("reserved formal " ++ name) (CoreParser.parseStdFile "s" src)
+  assertErr "runtime procedure needs a body" (CoreParser.parseStdFile "s" "proc p (integer)")
+  assertOk "bodyless proc in a dump" (CoreParser.parseFile "proc p (integer)")
+  for body in ["Specified()", "Specified(42, 17)", "IvCOMPL(1)", "IvAND(1,2)"] do
+    let src := "fun f (): integer := if True then 0 else " ++ body
+    assertErr ("wrong source arity " ++ body) (CoreParser.parseStdFile "s" src)
+  for ty in ["const const signed int*", "const signed int", "signed int*const", "volatile signed int*"] do
+    let src := "fun f (): ctype := '" ++ ty ++ "'"
+    assertErr ("invalid qualifier in library source " ++ ty) (CoreParser.parseStdFile "s" src)
+  for ty in ["const const signed int**", "const const signed int*[2]*", "signed int(const const signed int**)"] do
+    let src := "fun f (): ctype := '" ++ ty ++ "'"
+    assertOk ("nested qualifiers in source " ++ ty) (CoreParser.parseStdFile "s" src)
+  for ty in ["ptraddr_t", "wint_t", "enum stat", "byte", "signed char", "signed long long", "long double"] do
+    let src := "fun f (): ctype := '" ++ ty ++ "'"
+    assertErr ("dump-only type in library " ++ ty) (CoreParser.parseStdFile "s" src)
+    assertOk ("printed type " ++ ty) (CoreParser.parseFile src)
+  for ty in ["wchar_t", "int_fast8_t"] do
+    let src := "fun f (): ctype := '" ++ ty ++ "'"
+    assertOk ("builtin ctype alias " ++ ty) (CoreParser.parseStdFile "s" src)
+    let conv := "fun f (): integer := __conv_int__('" ++ ty ++ "', 42)"
+    assertErr ("not an integer_type token " ++ ty) (CoreParser.parseStdFile "s" conv)
+    assertOk ("printed conversion " ++ ty) (CoreParser.parseFile conv)
+  let suffix := "fun f (x: struct stat_42): integer := 0"
+  assertEq "object-type spelling in library source" (do
+    let cf ← CoreParser.parseStdFile "s" suffix
+    let [(_, Fun _ [(_, BTy_object (OTy_struct tag))] _)] := cf.funs | throw "expected a struct parameter"
+    return tag == CoreParser.internSym "stat_42") true
+  assertErr "reserved tag in a base type" (CoreParser.parseStdFile "s" "fun f (x: struct alloc): integer := 0")
+  for body in ["if True then 17else 42", "case 17 of | _:integer => 17end",
+               "let _: [integer] = [17]: [integer] in 17"] do
+    let src := "fun f (): integer := " ++ body
+    assertOk ("source tokens " ++ body) (CoreParser.parseStdFile "s" src)
+  for body in ["Ivfromfloat('signed int', 17.0)", "Ivfromfloat('signed int', 17e1)",
+               "let _: [integer] = [17] in 17", "let _: [integer] = []: integer in 17",
+               "memop(ByteFromInt, 42)"] do
+    let src := "fun f (): integer := " ++ body
+    assertErr ("printed form in source " ++ body) (CoreParser.parseStdFile "s" src)
+    assertOk ("printed form in dump " ++ body) (CoreParser.parseFile src)
+  assertErr "no incomplete float exponent" (run CoreParser.lexNumLit "17e")
+  let variadic := "fun f (): ctype := 'signed int(signed int, ...)'"
+  assertOk "printed variadic prototype" (CoreParser.parseFile variadic)
+  assertErr "runtime variadic marker rejected like OCaml" (CoreParser.parseStdFile "s" variadic)
   let save := "save loop: integer () in pure(0)"
-  for (label, text, count) in [
-      ("missing label", save ++ "\nproc q (): eff integer := run loop()", "0"),
-      ("duplicate label", "if True then " ++ save ++ " else " ++ save, "2")] do
+  for (label, text) in [
+      ("bare save", save), ("bare run", "run loop()"),
+      ("forward reference", "if True then run loop() else " ++ save),
+      ("backward reference", "save loop: integer () in run loop()"),
+      ("duplicate label", "if True then " ++ save ++ " else " ++ save)] do
     let src := "proc p (): eff integer := " ++ text
     assertOk (label ++ " accepted by the separate dump parser") (CoreParser.parseFile src)
     match CoreParser.parseLibraryFile "std.core" src with
     | .error msg =>
-      if msg.contains "loop" && msg.contains (count ++ " save definitions") then pass label
+      if msg.contains "loop" && msg.contains "unresolved label" then pass label
       else fail_ label msg
     | .ok _ => fail_ label "expected a library label error"
 

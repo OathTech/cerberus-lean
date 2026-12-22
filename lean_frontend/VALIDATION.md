@@ -657,8 +657,12 @@ Nothing else.
   VOLATILE read inside the lvalue's address computation is NOT counted (under,
   against 5.1.2.3#2 — on the Core the volatile object itself is loaded once by
   the rvalue copy, only a volatile subscript twice; `volatile` has no semantics
-  in the model). Unchanged and agreeing with the oracle: a side effect in the
-  RIGHT operand only, plain `=`/`++` on a post-incremented subscript, `*p += 1`,
+  in the model). A call on the right can change the address between
+  evaluations. A call in a sibling expression can also interrupt an
+  update at a fixed address. Both engines and pristine agree on extra results,
+  even false UB ([tray 61](docs/upstream-tray/61-compound-assignment-duplicates-left-operand.md#when-the-right-operand-changes-the-address)).
+  Controls that agree with the oracle include a side effect in the
+  right operand only, plain `=`/`++` on a post-incremented subscript, `*p += 1`,
   `s.v |= 4`, `a[f] <<= 2`, a volatile object or subscript, a `sizeof` operand
   (the desugarer types it away); the bit-field case stays the `feature not yet
   supported: bit-fields` rejection. Measured 2026-10-29 on the new oracle through
@@ -1528,11 +1532,19 @@ mode over a fixed population, not part of the row-15 trust surface.
 
 ### Local symbols in standard and implementation libraries
 
-`CoreParser.parseLibraryFile` resolves binders during the location walk.
-Row A1 checks binding identities, declaration and arm isolation, forward
-label references, errors on missing or duplicate saves and the results
-of two temporary `std.core` variants on both drivers. Row B13 checks the
-two libc literals including the scoped library declarations.
+`CoreParser.parseLibraryFile` resolves local binders during the location
+walk, leaving imports open for inspection. The driver uses `parseStdFile`
+to check references against standard declarations and `parseImplFile`
+to resolve the implementation with those declarations and its own
+aggregate names in scope.
+Row A1 checks binding identities, declaration and arm isolation, quoted
+type tags, sequencing, conditionals and the source/dump grammar boundary.
+Source integers end at the first non-digit. The printed float handling
+described in §2b applies to dumps.
+`scripts/check_runtime_resolution.sh --selftest` includes 22 comparisons
+with the OCaml driver on temporary runtime variants and four Lean runtime
+refusals (labels, an unresolved name, a duplicate tag and `seq_rmw`).
+Row B13 checks the two libc literals including the scoped library declarations.
 [Quotation review and controls](docs/2026-12-21_core-library-scopes-record.md).
 The libc text dump itself still uses `parseFile` and the checks below.
 

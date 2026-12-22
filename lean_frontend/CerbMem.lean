@@ -3033,7 +3033,7 @@ def diffPtrval [LemFuel] [CerbGlobal.Switches] (enumDefs : EnumDefs) (tagDefs : 
       | some (.Double _ _) =>
         if addr1 == addr2 then validPostcond addr1 addr2 st  -- :2100-2101 (zero)
         else
-          -- ascribed at memM (pnviRefuseM): the leaf's kernel default is a kill, not an active pair
+          -- pnviRefuseM returns NDkilled with the input state. Only its message is opaque.
           match (pnviRefuseM "R-PNVI-08: diff_ptrval, (Prov_symbolic, Prov_symbolic), ambiguous intersection with addr1 <> addr2 — impl_mem.ml:2104 `fail ~loc (MerrOther \"in `diff_ptrval` invariant of PNVI-ae-udi failed: ambiguous iotas with addr1 <> addr2\")` (upstream's own invariant failure)" : memM IntegerValue) with
           | ND f => f st
     | _, _ => errorPostcond
@@ -3281,7 +3281,7 @@ def effArrayShiftPtrval [LemFuel] [CerbGlobal.Switches] (enumDefs : EnumDefs) (t
             | .ok true =>
               if CerbGlobal.has_switch (.pointer_arith .PERMISSIVE) then result st   -- :2328-2329 `NoCollapse
               else
-                -- ascribed at memM (pnviRefuseM): the leaf's kernel default is a kill, not an active pair
+                -- pnviRefuseM returns NDkilled with the input state. Only its message is opaque.
                 match (pnviRefuseM s!"R-PNVI-10: eff_array_shift_ptrval, Prov_symbolic, Double, non-zero shift admitted by both allocations ({allocId1}, {allocId2}) — impl_mem.ml:2331-2334 `Printf.printf \"id1= %s, id2= %s ==> addr= %s\\n\" …; fail ~loc (MerrOther \"(PNVI-ae-uid) ambiguous non-zero array shift\")` (a debug print to stdout in a semantics arm)" : memM PointerValue) with
                 | ND f => f st
             | .ok false => collapse allocId1                                         -- :2336-2337

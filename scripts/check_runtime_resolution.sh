@@ -173,33 +173,122 @@ expect_refusal "empty --runtime" "runtime:" "--runtime was given an empty direct
 lean "$W" -- --batch --runtime="$PP" "$W/ub2.json"
 expect_refusal "cabs-json made under another runtime" "library-location classification:" "$RT/libc/include/builtins.h"
 
-# The two prefixes above exercised runtime selection. Reuse the temporary
-# prefix for a binding test (customer issue 5). A strong sequence in an
-# initializer must not overwrite the outer binding in the continuation.
+# Reuse the staged prefix for handwritten library sources (issue 5).
+# The controls distinguish scope and grammar changes from a broken proxy.
 printf 'int main(void) { return __builtin_ffs(12); }\n' > "$W/ffs.c" || exit 1
 cabs "$PP" "$W/ffs.c" "$W/ffs.json"
-for inner in y x; do
-    python3 - "$RT/libcore/std.core" "$PRT/libcore/std.core" "$inner" <<'PY' || exit 1
+for check in distinct:42 shadow:42 tag-control:17 tag-shadow:42 union:42 \
+             outdent:17 group:42 conditional:18 nested-if:17 empty-params:42 void-param:42 \
+             function:42 helper:42 local-inf:17 prefix:17 nested-const:42 no-space:17 ailname:42 \
+             label:refuse free:refuse seq-rmw:refuse impl:42 impl-tag:42 impl-dup:refuse \
+             alias:8 alias-reversed:17; do
+    variant=${check%:*}
+    answer=${check#*:}
+    python3 - "$RT/libcore/std.core" "$PRT/libcore/std.core" "$variant" <<'PY' || exit 1
 from pathlib import Path
 import sys
-source, dest, inner = sys.argv[1:]
+source, dest, variant = sys.argv[1:]
 std = Path(source).read_text()
 start = std.index("\n", std.index('proc [ailname = "__builtin_ffs"]'))
 end = std.index('\nproc [ailname = "__builtin_ffsl"]', start)
-Path(dest).write_text(std[:start] + f"""
-  let strong x: integer = pure(42) in
+inner = 'y' if variant == 'distinct' else 'x'
+nested = f"""let strong x: integer = pure(42) in
   let strong used: integer =
     let strong {inner}: integer = pure(17) in
     pure({inner})
-  in pure(Specified(x))
-""" + std[end:])
+  in pure(Specified(x))"""
+local = 'stat' if variant == 'tag-shadow' else 'other'
+tag = f"""let t: ctype = 'struct stat*' in let {local}: integer = 1 in
+  if are_compatible(t, 'struct stat*') then pure(Specified(17)) else pure(Specified(42))"""
+bodies = {
+    'distinct': nested, 'shadow': nested,
+    'tag-control': tag, 'tag-shadow': tag,
+    'union': """let x: integer = 0 in let t: ctype = 'union x*' in let x: integer = 1 in
+  if are_compatible(t, 'union x*') then pure(Specified(17)) else pure(Specified(42))""",
+    'outdent': """let strong x: integer = pure(42) in
+    let strong x: integer = pure(17) in
+      pure(Unit);
+    pure(Specified(x))""",
+    'group': """let strong x: integer = pure(42) in
+    (let strong x: integer = pure(17) in
+      pure(Unit));
+    pure(Specified(x))""",
+    'conditional': 'pure(Specified(1 + if True then 17 else 17 * 2))',
+    'nested-if': r'pure(Specified(if if True then True else False /\ False then 17 else 42))',
+    'empty-params': """if are_compatible('signed int()', 'signed int(signed int)')
+  then pure(Specified(17)) else pure(Specified(42))""",
+    'void-param': """if are_compatible('signed int(void)', 'signed int()')
+  then pure(Specified(17)) else pure(Specified(42))""",
+    'function': """let weak b: boolean = memop(PtrEq, Cfunction(ffs_proxy), NULL(void*)) in
+  if b then pure(Specified(42)) else pure(Specified(17))""",
+    'helper': "pure(Specified(Ivfromfloat('signed int', Cfvfromint(17))))",
+    'local-inf': 'let inf: integer = 17 in pure(Specified(-(-inf)))',
+    'prefix': """let wrapI_user: integer = 17 in pure(Specified(catch_exceptional_condition_user(wrapI_user)))
+fun catch_exceptional_condition_user(n: integer): integer := n""",
+    'nested-const': """if are_compatible('const const signed int**', 'const signed int**')
+  then pure(Specified(17)) else pure(Specified(42))""",
+    'no-space': 'pure(Specified(if True then 17else 42))',
+    'ailname': """pure(Specified(42))
+proc [ailname = "__builtin_ffs"] alias_ffs (x: pointer): eff loaded integer := pure(Specified(17))""",
+    'label': 'save loop: loaded integer () in pure(Specified(42))',
+    'free': 'if True then pure(Specified(42)) else pure(Specified(missing))',
+    'seq-rmw': """let strong p: pointer = create(Ivalignof('signed int'), 'signed int') in
+  let strong _: unit = store('signed int', p, Specified(17)) in
+  let strong _: loaded integer = bound(seq_rmw('signed int', p, p => p)) in
+  pure(Specified(17))""",
+}
+if variant.startswith(('impl', 'alias')):
+    rel = 'impls/gcc_4.9.0_x86_64-apple-darwin10.8.0.impl'
+    impl = Path(dest).parent / rel
+    text = (Path(source).parent / rel).read_text()
+    if variant.startswith('alias'):
+        bodies[variant] = 'pure(Specified(<bits_in_byte>))'
+        i = text.index('def <bits_in_byte>')
+        j = text.index('\nfun <Integer.encode>', i)
+        defs = ['def <bits_in_byte>: integer := 8', 'def <Characters.bits_in_byte>: integer := 17']
+        replacement = '\n'.join(defs if variant == 'alias' else reversed(defs))
+    else:
+        bodies[variant] = "pure(Specified(<Integer.encode>('signed int', 3)))"
+        i = text.index("\n", text.index("fun <Integer.encode> "))
+        j = text.index("\nfun <Integer.decode>", i)
+        # The first definition must win. Its two occurrences of n denote
+        # different tags even though the spelling is the same.
+        replacement = """
+  let t: ctype = 'struct n*' in let n: integer = 1 in
+  if are_compatible(t, 'struct n*') then 17 else 42
+fun <Integer.encode> (ty: ctype, n: integer): integer := 19
+"""
+        if variant == 'impl-tag':
+            replacement = """
+  let t: ctype = 'struct localtag*' in let localtag: integer = n in
+  if are_compatible(t, 'struct localtag*') then 17 else 42
+def struct localtag := fld: 'signed int'
+"""
+        if variant == 'impl-dup':
+            replacement = "\n  17\ndef struct stat := fld: 'signed int'\n"
+    impl.unlink()
+    impl.write_text(text[:i] + replacement + text[j:])
+extra = "fun Cfvfromint(n: integer): floating := Fvfromint(42)\n" if variant == 'helper' else ''
+Path(dest).write_text(extra + std[:start] + "\n  " + bodies[variant] + "\n" + std[end:])
 PY
-    outer=$(oracle_line "$PP" "$W/ffs.c") || { echo "$NAME: FAIL — oracle executing ffs with inner $inner"; exit 1; }
-    [[ "$outer" == 'Defined {value: "Specified(42)", stdout: "", stderr: "", blocked: "false"}' ]] \
-        || { echo "$NAME: FAIL — oracle lost outer x with inner $inner: [$outer]"; exit 1; }
+    if [[ "$answer" == refuse ]]; then
+        case "$variant" in
+            label) reason="unresolved label" ;;
+            free) reason="unresolved symbol" ;;
+            seq-rmw) reason="OCaml discards the address" ;;
+            impl-dup) reason="duplicate declaration in the implementation" ;;
+            *) echo "$NAME: unknown refusal $variant"; exit 1 ;;
+        esac
+        lean "$W" -- --batch --runtime="$PP" "$W/ffs.json"
+        expect_refusal "library reader ($variant)" "runtime:" "$reason"
+        continue
+    fi
+    actual=$(oracle_line "$PP" "$W/ffs.c") || { echo "$NAME: FAIL — oracle executing ffs ($variant)"; exit 1; }
+    [[ "$actual" == "Defined {value: \"Specified($answer)\", stdout: \"\", stderr: \"\", blocked: \"false\"}" ]] \
+        || { echo "$NAME: FAIL — ffs ($variant) expected $answer from oracle, got [$actual]"; exit 1; }
     lean "$W" -- --batch --runtime="$PP" "$W/ffs.json"
-    [[ $RC -eq 0 ]] || fail "inner $inner: expected successful execution, got exit $RC"
-    expect_line "outer x survives inner $inner" "$outer"
+    [[ $RC -eq 0 ]] || fail "ffs ($variant): expected successful execution, got exit $RC"
+    expect_line "library reader ($variant)" "$actual"
 done
 
 # --- BUG-3: suffix-library but not exact-library locations refuse -------------
@@ -363,4 +452,4 @@ fi
 echo "$NAME: quotation hygiene: absolute --runtime, CERB_INSTALL_PREFIX-only, absolute-label and absolute-LEXING-label quotations refused (runtime/--runtime); canonical control written ($(wc -c < "$Q/Canonical.lean" 2>/dev/null || echo 0) bytes)"
 
 [[ $fails -eq 0 ]] || { echo "$NAME: $fails of $n witnesses FAILED"; exit 1; }
-echo "$NAME: OK ($n witnesses: --runtime/CERB_INSTALL_PREFIX resolution and priority, planted cwd std.core ignored, planted prefix used, two Core scope controls, 5 runtime refusals, 1 cross-runtime and 3 library-location refusals, 1 control agreeing with the oracle, relative fixture-001 classifier agreement (both engines: suffix AND resolved membership) and execution control, 4 served UB-location agreement pins (./, unprefixed, absolute, libcore), a root-level /runtime/libcore plant refused by both engines, 4 quotation-convention refusals (absolute --runtime, CERB_INSTALL_PREFIX only, absolute source label, absolute lexing label) with the #line-renamed input served by --batch, and the canonical quotation control)"
+echo "$NAME: OK ($n witnesses: --runtime/CERB_INSTALL_PREFIX resolution and priority, planted cwd std.core ignored, planted prefix used, 22 Core library comparisons and 4 runtime source refusals, 5 runtime refusals, 1 cross-runtime and 3 library-location refusals, 1 control agreeing with the oracle, relative fixture-001 classifier agreement (both engines: suffix AND resolved membership) and execution control, 4 served UB-location agreement pins (./, unprefixed, absolute, libcore), a root-level /runtime/libcore plant refused by both engines, 4 quotation-convention refusals (absolute --runtime, CERB_INSTALL_PREFIX only, absolute source label, absolute lexing label) with the #line-renamed input served by --batch, and the canonical quotation control)"

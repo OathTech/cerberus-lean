@@ -12,8 +12,10 @@
   comparison; a hop on a pair already in the list returns `true` (C11 §6.2.7#1's
   "assumed compatible" reading), so every hop adds a pair not yet present.
 
-  THE DECREASING BOUND, used in the proof. The wrappers compute a linear-time
-  upper bound on it (the entry fuels below), without constructing pairs:
+  THE DECREASING BOUND, used in the proof. The wrappers bound it without
+  constructing pairs. The entry calculation is linear in table size for
+  bounded member and input types. Nested function types can still copy
+  growing lists in tagsIn when appending the parameter tags.
 
     auxGeneral (t1,t2,A) (qs1,ty1) (qs2,ty2)
       = count * weight + lemSize ty1 + lemSize ty2 + 1

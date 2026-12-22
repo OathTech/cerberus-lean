@@ -22,18 +22,20 @@ implementation declarations consumed by `Main.loadCoreImpl`.
 - Formals bind right to left, as in `core_parser.mly`'s `foldrM`.
   Pattern components bind left to right, as in `mapM`. A repeated
   spelling in a parameter list selects the first occurrence, in a
-  pattern or save parameter list the last. All occurrences have distinct
+  pattern the last. All occurrences have distinct
   binding identities even for those malformed examples.
-- Let initializers, sequence inputs, case scrutinees, action addresses
-  and all save defaults see the outer bindings. The extension covers only
-  the body, that one case arm or the update expression. Ordinary call
-  targets use the same lookup as variable occurrences. Top-level and
-  imported identities, type tags and member names keep their old treatment.
-- A separate label table per body permits forward runs. Require exactly
-  one save for each label. This deliberately fails on duplicate labels
-  instead of accepting an ambiguous map replacement. Core input validation
-  remains partial. In particular we cannot reject every free name in one
-  input since an implementation may refer to a std declaration.
+- Let initializers, sequence inputs and case scrutinees see the outer
+  bindings. The extension covers only the body or that one case arm.
+  Ordinary call targets use the same lookup as variable occurrences.
+  Top-level and imported identities and member names remain interned.
+- The [2026-12-22 review](2026-12-22_customer-premerge-review.md)
+  supersedes the first revision's treatment of labels and tags. Quoted
+  type tags take part in name resolution. The OCaml standard library
+  reader does not register labels, so the library readers reject even
+  a matched save and run. The driver checks references in the context
+  of the standard library and refuses source sequential RMW actions.
+  Inspection of one input still allows imports. Core input validation
+  remains partial.
 - The parser's existing partial functions are still outside the total
   execution model. This change adds no partial functions, axioms or
   proof shortcuts. Name-hash protection for distinct top-level spellings
@@ -59,8 +61,8 @@ switch active and `LEAN_ABORT_ON_PANIC=1`.
 scripts/capped scripts/check_runtime_resolution.sh --selftest
 ```
 
-The parser executable passed 307 tests. The runtime checks passed all
-37 witnesses and rejected both stub drivers. As a sensitivity check only,
+At `a562df89e` the parser executable passed 307 tests. The runtime checks
+passed all 37 witnesses and rejected both stub drivers. As a sensitivity check only,
 pointing `CERB_LEAN_BIN_OVERRIDE` at the built parent driver and running
 the witnesses without `--selftest` failed exactly the same-spelling case,
 returning 17. No override belongs in the ladder run.

@@ -87,6 +87,17 @@ inductive NumLit where
   | int : Int → NumLit
   | float : Float → NumLit
 
+private def decimalDigits (s : String) : Nat :=
+  s.foldl (fun acc c => acc * 10 + (c.toNat - '0'.toNat)) 0
+
+/-- In library source an integer token ends at the first non-digit
+    (core_lexer.mll:290–291). In particular `17else` and `17end` do
+    not begin an exponent. A preceding minus is a separate operator. -/
+private def lexSourceInt : P Int := do
+  let digits ← many1Chars digit
+  lexWs
+  return ↑(decimalDigits digits)
+
 /-- Parse a numeric literal (integer or float).
     Integer: [0-9]+
     Float: [0-9]+.[0-9]* or [0-9]+[eE][+-]?[0-9]+ or [0-9]+.[0-9]*[eE][+-]?[0-9]+
@@ -124,7 +135,7 @@ partial def lexNumLit : P NumLit := do
       | some '+' => skip; pure "+"
       | some '-' => skip; pure "-"
       | _ => pure ""
-    let expPart ← manyChars digit
+    let expPart ← many1Chars digit
     acc := acc ++ "e" ++ sign ++ expPart
   | _ => pure ()
   lexWs
@@ -132,7 +143,7 @@ partial def lexNumLit : P NumLit := do
     let s := if neg then "-" ++ acc else acc
     return .float (CerbFloat.of_string s)
   else
-    let n := intPart.foldl (fun acc c => acc * 10 + (c.toNat - '0'.toNat)) 0
+    let n := decimalDigits intPart
     return .int (if neg then -↑n else ↑n)
 
 /-- Parse an integer literal. Fails on float literals. -/
@@ -266,9 +277,63 @@ private def annots0 : List annot := [Aloc loc0]
     value keywords change a program's MEANING silently in atom position.) -/
 private def coreValueKeywords : List String := ["True", "False", "Unit"]
 
+/-! ## Runtime syntax and printed Core
+
+The runtime is parsed from source by the OCaml driver. Its grammar is
+independent of layout. The libc dump instead has to recover structure
+lost by the printer. Pass the input kind through the mutually recursive
+parsers, with no default instance. Only the public entry points select it. -/
+
+private class inductive InputKind where
+  | library
+  | dump
+
+private def InputKind.isDump : InputKind → Bool
+  | .dump => true
+  | .library => false
+
+/-- Names which cannot be SYM in source (core_lexer.mll:9–206,
+    303–328). Match whole identifiers. The printer has a different
+    vocabulary. In particular, keep the dump's binder checks separate. -/
+private def sourceKeywords : List String :=
+  ["const", "_Atomic", "_Bool", "char", "double", "float", "int", "ichar", "long",
+   "long_double", "long_long", "short", "signed", "struct", "union", "unsigned", "void",
+   "int8_t", "int16_t", "int32_t", "int64_t", "uint8_t", "uint16_t", "uint32_t", "uint64_t",
+   "intptr_t", "intmax_t", "uintptr_t", "uintmax_t", "size_t", "ptrdiff_t", "integer",
+   "floating", "pointer", "array", "cfunction", "unit", "boolean", "ctype", "loaded",
+   "storable", "eff", "NULL", "Unit", "True", "False", "Ivmax", "Ivmin", "Ivsizeof",
+   "Ivalignof", "IvCOMPL", "IvAND", "IvOR", "IvXOR", "Specified", "Unspecified", "Cfunction",
+   "Array", "Fvfromint", "Ivfromfloat", "IvMaxAlignment", "not", "undef", "error", "let", "in",
+   "if", "then", "else", "pure", "unseq", "weak", "strong", "save", "run", "bound", "nd", "par",
+   "array_shift", "member_shift", "case", "of", "end", "pcall", "ccall", "memop",
+   "__conv_int__", "wrapI_add", "wrapI_sub", "wrapI_mul", "wrapI_shl", "wrapI_shr",
+   "catch_exceptional_condition_add", "catch_exceptional_condition_sub",
+   "catch_exceptional_condition_mul", "catch_exceptional_condition_shl",
+   "catch_exceptional_condition_shr", "create", "create_readonly", "alloc", "free", "kill",
+   "store", "store_lock", "load", "seq_rmw", "seq_rmw_with_forward", "rmw", "fence", "def",
+   "glob", "fun", "proc", "seq_cst", "relaxed", "release", "acquire", "consume", "acq_rel",
+   "is_scalar", "is_integer", "is_signed", "is_unsigned", "are_compatible", "PtrEq", "PtrNe",
+   "PtrLt", "PtrGt", "PtrLe", "PtrGe", "Ptrdiff", "IntFromPtr", "PtrFromInt",
+   "PtrValidForDeref", "PtrWellAligned", "PtrArrayShift", "PtrMemberShift", "Memcpy", "Memcmp",
+   "Realloc", "Va_start", "Va_copy", "Va_arg", "Va_end", "Copy_alloc_id", "ailname",
+   "ail_ctype", "builtin", "rem_t", "rem_f", "neg", "_"]
+
+section
+variable [inputKind : InputKind]
+
+/-- Match SYM in source and the printer's identifiers in a dump. -/
+private def lexName : P String := do
+  let name ← lexIdent
+  if !inputKind.isDump && sourceKeywords.contains name then
+    fail s!"CoreParser: reserved symbol `{name}` in library source"
+  return name
+
+private def dumpOnly (parser : P α) : P α :=
+  if inputKind.isDump then parser else fail "unexpected printer syntax in library source"
+
 /-- Parse an identifier into a `sym`. -/
 private def lexSymId : P sym := do
-  let name ← lexIdent
+  let name ← lexName
   -- TRIPWIRE (zero-discrepancy Z2-CP-17): a binder/declaration spelled
   -- `True`/`False`/`Unit` (a C identifier reaching the dump plain) would be
   -- read as the VALUE wherever it is used in atom position — a silently
@@ -278,8 +343,8 @@ private def lexSymId : P sym := do
   -- TRIPWIRE (zero-discrepancy Z2-CP-01): in atom position `inf`/`nan` are
   -- the pp's spellings of the IEEE infinities/NaN (pPexprAtom below), so a
   -- BINDER or declared name spelled that way would be silently shadowed
-  -- by a float value — refuse the parse instead.
-  if name == "inf" || name == "nan" then
+  -- by a float value. Refuse them in dumps. Library source can bind both.
+  if inputKind.isDump && (name == "inf" || name == "nan") then
     fail s!"CoreParser: the name `{name}` is reserved — the pretty-printer renders the float infinities/NaN as this identifier (pp_core.ml:279-282 string_of_float; zero-discrepancy Z2-CP-01)"
   return mkSym name
 
@@ -312,10 +377,10 @@ private partial def sepByComma1 (p : P α) : P (List α) := do
     (pp_core.ml:464, `pp_core_base_type bTy` of the ctor's element type —
     libc.core ×3), which the oracle's own grammar would reject, so the
     element-type spelling MUST be accepted for the dump to load; the
-    fallback is exactly that case. -/
-private def ensureListBTy : core_base_type → core_base_type
-  | BTy_list bTy => bTy
-  | bTy => bTy
+    fallback is restricted to that input kind. -/
+private def ensureListBTy : core_base_type → P core_base_type
+  | BTy_list bTy => pure bTy
+  | bTy => dumpOnly (pure bTy)
 
 /-- Build a list pattern from a list of patterns. -/
 private def mkListPat (bTy : core_base_type) : List (generic_pattern sym) → generic_pattern sym
@@ -413,8 +478,8 @@ private def strContains (haystack needle : String) : Bool :=
     (`_add _sub _mul _shl _shr`, WRAPI/CATCH_EXCEPTIONAL_CONDITION tokens).
     Any other spelling — including the `_div`/`_rem_t` the pretty-printer
     CAN emit (pp_core.ml:418-419, a pp/lexer mismatch upstream) — lexes as
-    a plain SYM on the oracle (an unbound call, `Core_parser_unresolved_
-    symbol`) and is refused here. Zero-discrepancy Z2-CP-09: the previous
+    a plain SYM on the oracle. Source resolves it as a variable or
+    call. Dumps refuse unknown suffixes. Zero-discrepancy Z2-CP-09: the previous
     substring match defaulted anything unknown to `IOpAdd` (fail-open). -/
 private def pIopFromStr (kw : String) (s : String) : Except String iop :=
   if s == kw ++ "_add" then .ok IOpAdd
@@ -450,7 +515,8 @@ private def mkListPE (bTy : core_base_type) : List PE → PE
 
 /-- Parse an integer base type (ichar/char, short, int, long, long_long).
     Note: cerberus --pp core generates "unsigned char" / "signed char"
-    even though the grammar formally only has "ichar". We accept both.
+    even though the source grammar only has "ichar" (core_parser.mly:
+    1240–1253). We accept both for dumps.
 
     TWO printer dialects feed this parser (arc-6 S1): ctypes embedded in
     the Core AST print via Pp_core_ctype.pp_ctype ("long_long",
@@ -460,37 +526,20 @@ private def mkListPE (bTy : core_base_type) : List PE → PE
     "long", a second "long" token upgrades to LongLong. -/
 private def pIntegerBaseType : P integerBaseType :=
       (attempt (lexKw "ichar") *> pure Ichar)
-  <|> (attempt (lexKw "char") *> pure Ichar)
+  <|> (dumpOnly (attempt (lexKw "char")) *> pure Ichar)
   <|> (attempt (lexKw "short") *> pure Short)
   <|> (attempt (lexKw "long_long") *> pure LongLong)
   <|> (attempt (do lexKw "long"
-                   (attempt (lexKw "long") *> pure LongLong) <|> pure Long))
+                   (dumpOnly (attempt (lexKw "long")) *> pure LongLong) <|> pure Long))
   <|> (attempt (lexKw "int") *> pure Int_)
 
-/-- Parse an integer type. -/
-private def pIntegerType : P integerType :=
-      (attempt (lexKw "char") *> pure Char0)
-  <|> (attempt (lexKw "_Bool") *> pure Bool0)
-  <|> (attempt (lexKw "int8_t") *> pure (Signed (IntN_t 8)))
-  <|> (attempt (lexKw "int16_t") *> pure (Signed (IntN_t 16)))
-  <|> (attempt (lexKw "int32_t") *> pure (Signed (IntN_t 32)))
-  <|> (attempt (lexKw "int64_t") *> pure (Signed (IntN_t 64)))
-  <|> (attempt (lexKw "uint8_t") *> pure (Unsigned (IntN_t 8)))
-  <|> (attempt (lexKw "uint16_t") *> pure (Unsigned (IntN_t 16)))
-  <|> (attempt (lexKw "uint32_t") *> pure (Unsigned (IntN_t 32)))
-  <|> (attempt (lexKw "uint64_t") *> pure (Unsigned (IntN_t 64)))
-  <|> (attempt (lexKw "intmax_t") *> pure (Signed Intmax_t))
-  <|> (attempt (lexKw "intptr_t") *> pure (Signed Intptr_t))
-  <|> (attempt (lexKw "uintmax_t") *> pure (Unsigned Intmax_t))
-  <|> (attempt (lexKw "uintptr_t") *> pure (Unsigned Intptr_t))
-  <|> (attempt (lexKw "size_t") *> pure Size_t)
-  <|> (attempt (lexKw "ptrdiff_t") *> pure Ptrdiff_t)
+private def pBuiltinIntegerType : P integerType :=
   -- Zero-discrepancy Z2-CP-16: the rest of `Builtins.translate_builtin_typenames`
   -- (builtins.lem:11-69), which the grammar applies to any SYM in ctype
   -- position with the `__cerbty_` prefix (core_parser.mly:1331-1338), and
   -- which pp_core_ctype.ml:25-27/44-47/89-90 prints back in exactly these
-  -- spellings. None occurs in the shipped std.core/impl/libc.core.
-  <|> (attempt (lexKw "int128_t") *> pure (Signed (IntN_t 128)))
+  -- spellings. The switched libc dump includes wchar_t.
+      (attempt (lexKw "int128_t") *> pure (Signed (IntN_t 128)))
   <|> (attempt (lexKw "uint128_t") *> pure (Unsigned (IntN_t 128)))
   <|> (attempt (lexKw "int_fast8_t") *> pure (Signed (Int_fastN_t 8)))
   <|> (attempt (lexKw "int_fast16_t") *> pure (Signed (Int_fastN_t 16)))
@@ -509,10 +558,10 @@ private def pIntegerType : P integerType :=
   <|> (attempt (lexKw "uint_least32_t") *> pure (Unsigned (Int_leastN_t 32)))
   <|> (attempt (lexKw "uint_least64_t") *> pure (Unsigned (Int_leastN_t 64)))
   <|> (attempt (lexKw "wchar_t") *> pure Wchar_t)
-  <|> (attempt (lexKw "wint_t") *> pure Wint_t)
-  <|> (attempt (lexKw "ptraddr_t") *> pure Ptraddr_t)
-  <|> (attempt (do lexKw "signed"; let ibty ← pIntegerBaseType; return (Signed ibty)))
-  <|> (attempt (do lexKw "unsigned"; let ibty ← pIntegerBaseType; return (Unsigned ibty)))
+  -- No wint_t alias in builtins.lem. ptraddr_t errors outside CHERI
+  -- (ctype.lem:403–407). Both still occur in the printer vocabulary.
+  <|> (dumpOnly (attempt (lexKw "wint_t")) *> pure Wint_t)
+  <|> (dumpOnly (attempt (lexKw "ptraddr_t")) *> pure Ptraddr_t)
   -- `enum TAG` (2026-09-01 S-basket item 2): both printer dialects emit
   -- it — Pp_core_ctype.pp_integer_ctype (pp_core_ctype.ml:42,
   -- `| Enum sym -> !^ "enum" ^^^ pp_symbol sym`) and Pp_ail
@@ -524,21 +573,47 @@ private def pIntegerType : P integerType :=
   -- oracle-reparseable; this parser consumes the pp output and accepts
   -- it (a documented superset of the OCaml core grammar, not a mirror
   -- gap).
-  <|> (attempt (do lexKw "enum"; let tag ← lexIdent; return (Enum0 (mkSym tag))))
+  <|> dumpOnly (attempt (do lexKw "enum"; let tag ← lexIdent; return (Enum0 (mkSym tag))))
+
+/-- Only ctype positions also accept the SYM aliases from builtins.lem
+    (core_parser.mly:1254–1296, 1331–1338). The integer operators
+    require integer_type. Dumps can spell the aliases in either place. -/
+private def pIntegerType (ctypePos : Bool) : P integerType :=
+      (attempt (lexKw "char") *> pure Char0)
+  <|> (attempt (lexKw "_Bool") *> pure Bool0)
+  <|> (attempt (lexKw "int8_t") *> pure (Signed (IntN_t 8)))
+  <|> (attempt (lexKw "int16_t") *> pure (Signed (IntN_t 16)))
+  <|> (attempt (lexKw "int32_t") *> pure (Signed (IntN_t 32)))
+  <|> (attempt (lexKw "int64_t") *> pure (Signed (IntN_t 64)))
+  <|> (attempt (lexKw "uint8_t") *> pure (Unsigned (IntN_t 8)))
+  <|> (attempt (lexKw "uint16_t") *> pure (Unsigned (IntN_t 16)))
+  <|> (attempt (lexKw "uint32_t") *> pure (Unsigned (IntN_t 32)))
+  <|> (attempt (lexKw "uint64_t") *> pure (Unsigned (IntN_t 64)))
+  <|> (attempt (lexKw "intmax_t") *> pure (Signed Intmax_t))
+  <|> (attempt (lexKw "intptr_t") *> pure (Signed Intptr_t))
+  <|> (attempt (lexKw "uintmax_t") *> pure (Unsigned Intmax_t))
+  <|> (attempt (lexKw "uintptr_t") *> pure (Unsigned Intptr_t))
+  <|> (attempt (lexKw "size_t") *> pure Size_t)
+  <|> (attempt (lexKw "ptrdiff_t") *> pure Ptrdiff_t)
+  <|> (attempt (do lexKw "signed"; let ibty ← pIntegerBaseType; return (Signed ibty)))
+  <|> (attempt (do lexKw "unsigned"; let ibty ← pIntegerBaseType; return (Unsigned ibty)))
+  <|> (do
+    unless ctypePos || inputKind.isDump do fail "expected an integer type keyword"
+    pBuiltinIntegerType)
 
 /-- Parse a floating type. "long_double" is the Pp_core_ctype spelling
     (pp_core_ctype.ml:57); "long double" (space) is the Pp_ail spelling
     (pp_ail.ml pp_realFloatingType) appearing in Vctype literals. -/
 private def pFloatingType : P floatingType :=
       (attempt (lexKw "long_double") *> pure (RealFloating LongDouble))
-  <|> (attempt (do lexKw "long"; lexKw "double"; pure (RealFloating LongDouble)))
+  <|> dumpOnly (attempt (do lexKw "long"; lexKw "double"; pure (RealFloating LongDouble)))
   <|> (attempt (lexKw "float") *> pure (RealFloating Float0))
   <|> (attempt (lexKw "double") *> pure (RealFloating Double))
 
 /-- Parse a basic type (integer or floating). -/
 private def pBasicType : P basicType :=
       (attempt (Floating <$> pFloatingType))
-  <|> (Integer <$> pIntegerType)
+  <|> (Integer <$> pIntegerType true)
 
 /-! ## Ctype Parser (mutual block for self-recursion)
 
@@ -569,12 +644,11 @@ TWO ctype printer dialects appear in `--pp core` output (arc-6 S1):
   `()` (empty params, no following parens) = `FunctionNoParams`
   (pp_ail.ml FunctionNoParams case).
 
-The grammar below accepts the UNION of both dialects; the `ail` flag
-forks only the genuinely ambiguous empty-parens case. Struct/union tags
-are interned by NAME HASH (`mkSym`), mirroring OCaml's symbolify_ctype
-which resolves a tag name to the single registered tag symbol
-(core_parser.mly symbolify paths); `--pp core` prints tags in ctype
-position via Pp_symbol.to_string_pretty (plain name, pp_core_ctype.ml:15).
+The dump combines both dialects. Its `ail` flag selects the treatment
+of empty parameter lists. Runtime source follows core_parser.mly:1317–1340,
+where both () and (void) are parameter lists, respectively empty and
+containing a single Void. Tags start with the spelling's hash. In library
+type values the symbolification pass then resolves them in lexical scope.
 
 Pointer-qualifier representation (mirrors Ctype.Pointer (qs, ty) where
 qs are the qualifiers OF THE POINTED-TO type, and function-parameter
@@ -604,13 +678,15 @@ private partial def pCtypeQualsOpt : P qualifiers := do
     | _ => break
   return qs
 
+namespace Reader
+
 mutual
 
 /-- Parse a ctype atom (base case). Leading qualifiers are handled by
     the caller (pCtypeQ). -/
-partial def pCtypeAtom (ail : Bool) : P ctype :=
+private partial def pCtypeAtom (ail : Bool) : P ctype :=
       (attempt (lexKw "void") *> pure (Ctype [] Void0))
-  <|> (attempt (lexKw "byte") *> pure (Ctype [] Byte))   -- pp_core_ctype.ml:89-90 (Z2-CP-16)
+  <|> (dumpOnly (attempt (lexKw "byte")) *> pure (Ctype [] Byte)) -- pp_core_ctype.ml:89–90
   <|> (attempt (do
         lexKw "_Atomic"
         lexSym "("
@@ -619,11 +695,11 @@ partial def pCtypeAtom (ail : Bool) : P ctype :=
         return (Ctype [] (Atomic ty))))
   <|> (attempt (do
         lexKw "struct"
-        let tag ← lexIdent
+        let tag ← lexName
         return (Ctype [] (Struct (mkSym tag)))))
   <|> (attempt (do
         lexKw "union"
-        let tag ← lexIdent
+        let tag ← lexName
         return (Ctype [] (Union0 (mkSym tag)))))
   <|> (attempt (do
         let bty ← pBasicType
@@ -637,7 +713,7 @@ partial def pCtypeAtom (ail : Bool) : P ctype :=
     (variadic — pp_ail.ml:270-272 / pp_core_ctype.ml:78-80), closing
     paren consumed. `(void)` (single bare void, AIL spelling of an empty
     prototype, pp_ail.ml:268-269) yields ([], false). -/
-partial def pCtypeParams (ail : Bool) :
+private partial def pCtypeParams (ail : Bool) :
     P (List (qualifiers × ctype × Bool) × Bool) := do
   -- empty list?
   match ← attempt (some <$> lexSym ")") <|> pure none with
@@ -648,7 +724,12 @@ partial def pCtypeParams (ail : Bool) :
   while true do
     -- `...` (only valid as the last element)
     match ← attempt (some <$> lexSym "...") <|> pure none with
-    | some _ => variadic := true; break
+    | some _ =>
+      -- The actual OCaml parser rejects DOTS here, despite the
+      -- production in core_parser.mly:1347–1352. Dumps contain it.
+      unless inputKind.isDump do fail "unexpected variadic marker in a library ctype"
+      variadic := true
+      break
     | none => pure ()
     let (qs, ty) ← pCtypeQ ail
     params := params ++ [(qs, ty, false)]
@@ -656,16 +737,18 @@ partial def pCtypeParams (ail : Bool) :
     | some _ => pure ()
     | none => break
   lexSym ")"
-  -- `(void)`: an empty prototype, not a void parameter
+  -- Only the printers use (void) to spell an empty prototype.
+  unless inputKind.isDump do return (params, variadic)
   match params, variadic with
   | [(_, Ctype _ Void0, _)], false => return ([], false)
   | _, _ => return (params, variadic)
 
 /-- Parse ctype suffixes: pointer (*), post-star qualifiers, array ([n]),
     function ((params)), fn-pointer declarators ((*) / (*[N]) / ()).
-    `pend` carries qualifiers seen since the last completed type (see
-    module note). Returns the type and any still-pending qualifiers. -/
-partial def pCtypeSuffix (ail : Bool) (ty : ctype) (pend : qualifiers) :
+    In a dump `pend` holds one group of qualifiers. In source each
+    leading const must match its own pointer star (core_parser.mly:
+    1325–1328), including across array and function suffixes. -/
+private partial def pCtypeSuffix (ail : Bool) (ty : ctype) (pend : List qualifiers) :
     P (ctype × qualifiers) := do
   let c? ← peek?
   match c? with
@@ -675,15 +758,16 @@ partial def pCtypeSuffix (ail : Bool) (ty : ctype) (pend : qualifiers) :
     -- case prints star ^^ pp_qualifiers qs); they become `pend` and are
     -- consumed by the NEXT star (as its pointee qualifiers), the
     -- enclosing parameter triple, or dropped at top level.
-    let qs ← pCtypeQualsOpt
-    pCtypeSuffix ail (Ctype [] (Pointer pend ty)) qs
+    let qs := pend.headD no_qualifiers
+    let more ← if inputKind.isDump then do pure [← pCtypeQualsOpt] else pure pend.tail
+    pCtypeSuffix ail (Ctype [] (Pointer qs ty)) more
   | some '[' =>
     skip; lexWs
     let c2? ← peek?
     let nOpt ← match c2? with
       | some c =>
         if c.isDigit then do
-          let n ← lexInt
+          let n ← if inputKind.isDump then lexInt else lexSourceInt
           pure (some n)
         else
           pure none
@@ -692,6 +776,9 @@ partial def pCtypeSuffix (ail : Bool) (ty : ctype) (pend : qualifiers) :
     pCtypeSuffix ail (Ctype [] (Array0 ty nOpt)) pend
   | some '(' =>
     skip; lexWs
+    unless inputKind.isDump do
+      let (params, variadic) ← pCtypeParams ail
+      return ← pCtypeSuffix ail (Ctype [] (Function (no_qualifiers, ty) params variadic)) pend
     -- (*) or (*[N]) fn-pointer declarator (AIL dialect,
     -- pp_ail.ml:283-289: Pointer-to-Function prints
     -- `ret (* k) (params)` where k is the enclosing declarator — an
@@ -714,7 +801,7 @@ partial def pCtypeSuffix (ail : Bool) (ty : ctype) (pend : qualifiers) :
       let ty' := match arrOpt with
         | some n => Ctype [] (Array0 ptrTy (some n))
         | none => ptrTy
-      pCtypeSuffix ail ty' no_qualifiers
+      pCtypeSuffix ail ty' []
     | none =>
       -- `ret () (params)`: AIL print of a BARE function type — the first
       -- () is the empty declarator (pp_ail.ml Function case:
@@ -724,7 +811,7 @@ partial def pCtypeSuffix (ail : Bool) (ty : ctype) (pend : qualifiers) :
         else pure false
       if bareFn then
         let (params, variadic) ← pCtypeParams ail
-        pCtypeSuffix ail (Ctype [] (Function (no_qualifiers, ty) params variadic)) no_qualifiers
+        pCtypeSuffix ail (Ctype [] (Function (no_qualifiers, ty) params variadic)) []
       else
         let (params, variadic) ← pCtypeParams ail
         -- empty parens: AIL = FunctionNoParams (pp_ail.ml
@@ -735,32 +822,51 @@ partial def pCtypeSuffix (ail : Bool) (ty : ctype) (pend : qualifiers) :
           else
             Ctype [] (Function (no_qualifiers, ty) params variadic)
         pCtypeSuffix ail ty' pend
-  | _ => return (ty, pend)
+  | _ =>
+    unless inputKind.isDump || pend.isEmpty do fail "expected a pointer star for const"
+    return (ty, pend.headD no_qualifiers)
 
 /-- Parse a C type with pending-qualifier result (parameter position). -/
-partial def pCtypeQ (ail : Bool) : P (qualifiers × ctype) := do
-  let lead ← pCtypeQualsOpt
+private partial def pCtypeQ (ail : Bool) : P (qualifiers × ctype) := do
+  let mut lead := []
+  if inputKind.isDump then
+    lead := [← pCtypeQualsOpt]
+  else
+    while (← attempt (lexKw "const" *> pure true) <|> pure false) do
+      lead := { no_qualifiers with const := true } :: lead
   let base ← pCtypeAtom ail
   let (ty, pend) ← pCtypeSuffix ail base lead
   return (pend, ty)
 
 /-- Parse a C type in the given dialect, dropping trailing qualifiers
     (top-level positions always print with no_qualifiers). -/
-partial def pCtypeD (ail : Bool) : P ctype := do
+private partial def pCtypeD (ail : Bool) : P ctype := do
   let (_, ty) ← pCtypeQ ail
   return ty
 
 end
 
 /-- Parse a C type (CORE dialect — embedded AST ctypes). -/
-partial def pCtype : P ctype := pCtypeD false
+private partial def pCtype : P ctype := pCtypeD false
+
+end Reader
+
+-- Standalone parsers retain their dump dialect and signatures.
+def pCtypeAtom (ail : Bool) : P ctype := @Reader.pCtypeAtom .dump ail
+def pCtypeParams (ail : Bool) : P (List (qualifiers × ctype × Bool) × Bool) :=
+  @Reader.pCtypeParams .dump ail
+def pCtypeSuffix (ail : Bool) (ty : ctype) (pend : qualifiers) : P (ctype × qualifiers) :=
+  @Reader.pCtypeSuffix .dump ail ty [pend]
+def pCtypeQ (ail : Bool) : P (qualifiers × ctype) := @Reader.pCtypeQ .dump ail
+def pCtypeD (ail : Bool) : P ctype := @Reader.pCtypeD .dump ail
+def pCtype : P ctype := @Reader.pCtype .dump
 
 /-- Parse a ctype enclosed in single quotes: 'ctype' (CORE dialect —
     kill/array_shift/struct-field/ail_ctype positions, printed by
     Pp_core_ctype via pp_core.ml:227-228). -/
 private partial def pCoreCtype : P ctype := do
   lexSym "'"
-  let ty ← pCtype
+  let ty ← Reader.pCtype
   lexSym "'"
   return ty
 
@@ -778,7 +884,7 @@ private partial def pCoreCtypeAil : P ctype := do
 /-- Parse an integer type enclosed in single quotes: 'integer_type' -/
 private partial def pCoreIntegerType : P integerType := do
   lexSym "'"
-  let ity ← pIntegerType
+  let ity ← pIntegerType false
   lexSym "'"
   return ity
 
@@ -838,8 +944,15 @@ private def resolveOTyTag (tag : String) : P sym := fun it =>
     else .success it (mkSym (stripRawSymSuffix tag))
   | none => .success it (mkSym (stripRawSymSuffix tag))
 
+namespace Reader
+
+/-- Only dumps need to recover suffixed or anonymous object tags. Preserve
+    genuine suffixes in source (core_parser.mly:1383–1389). -/
+private def objectTag (tag : String) : P sym :=
+  if inputKind.isDump then resolveOTyTag tag else pure (mkSym tag)
+
 /-- Parse a core object type. -/
-partial def pCoreObjectType : P core_object_type :=
+private partial def pCoreObjectType : P core_object_type :=
       (attempt (lexKw "integer") *> pure OTy_integer)
   <|> (attempt (lexKw "floating") *> pure OTy_floating)
   <|> (attempt (lexKw "pointer") *> pure OTy_pointer)
@@ -851,15 +964,15 @@ partial def pCoreObjectType : P core_object_type :=
         return (OTy_array oTy)))
   <|> (attempt (do
         lexKw "struct"
-        let tag ← lexIdent
-        return (OTy_struct (← resolveOTyTag tag))))   -- Z2-CP-13 (see resolveOTyTag)
+        let tag ← lexName
+        return (OTy_struct (← objectTag tag))))
   <|> (attempt (do
         lexKw "union"
-        let tag ← lexIdent
-        return (OTy_union (← resolveOTyTag tag))))
+        let tag ← lexName
+        return (OTy_union (← objectTag tag))))
 
 /-- Parse a core base type. -/
-partial def pCoreBaseType : P core_base_type :=
+private partial def pCoreBaseType : P core_base_type :=
       (attempt (lexKw "unit") *> pure BTy_unit)
   <|> (attempt (lexKw "boolean") *> pure BTy_boolean)
   <|> (attempt (lexKw "ctype") *> pure BTy_ctype)
@@ -883,9 +996,15 @@ partial def pCoreBaseType : P core_base_type :=
   <|> (BTy_object <$> pCoreObjectType)
 
 /-- Parse a core type (base or effectful). -/
-partial def pCoreType : P core_base_type :=
+private partial def pCoreType : P core_base_type :=
       (attempt (do lexKw "eff"; pCoreBaseType))
   <|> pCoreBaseType
+
+end Reader
+
+def pCoreObjectType : P core_object_type := @Reader.pCoreObjectType .dump
+def pCoreBaseType : P core_base_type := @Reader.pCoreBaseType .dump
+def pCoreType : P core_base_type := @Reader.pCoreType .dump
 
 /-! ## Constructor Keyword Parser -/
 
@@ -908,8 +1027,10 @@ private def pCtorKw : P ctor :=
   -- carries the pp spelling at 29 sites (e.g. :53901 `Cfvfromint(a_26866)`
   -- in proc decfloat); the oracle's in-memory libc.co holds `PEctor
   -- Cfvfromint`, so the pp spelling is given that AST here.
-  <|> (attempt (lexKw "Cfvfromint") *> pure Cfvfromint)
-  <|> (attempt (lexKw "Civfromfloat") *> pure Civfromfloat)
+  <|> (if inputKind.isDump then
+         (attempt (lexKw "Cfvfromint") *> pure Cfvfromint) <|>
+         (attempt (lexKw "Civfromfloat") *> pure Civfromfloat)
+       else fail "expected a Core constructor")
   <|> (attempt (lexKw "IvCOMPL") *> pure CivCOMPL)
   <|> (attempt (lexKw "IvAND") *> pure CivAND)
   <|> (attempt (lexKw "IvOR") *> pure CivOR)
@@ -932,7 +1053,7 @@ private partial def pName : P (generic_name sym) :=
 
 /-- Parse a cabs_id (.name) -/
 private def pCabsId : P identifier := do
-  let name ← lexIdent
+  let name ← lexName
   return (Identifier loc0 name)
 
 /-! ## Binary Operator Parser -/
@@ -1066,6 +1187,8 @@ private partial def pPatternPair (pBody : P α) (pPat : P Pat) : P (Pat × α) :
   let body ← pBody
   return (pat, body)
 
+namespace Reader
+
 /-! ## Pattern mutual block -/
 
 mutual
@@ -1107,7 +1230,7 @@ private partial def pPatternListEmpty : P Pat := do
   lexSym "[]"
   lexSym ":"
   let bTy ← pCoreBaseType
-  let innerBTy := ensureListBTy bTy
+  let innerBTy ← ensureListBTy bTy
   return (Pattern annots0 (CaseCtor (Cnil innerBTy) []))
 
 private partial def pPatternListLiteral : P Pat := do
@@ -1116,7 +1239,7 @@ private partial def pPatternListLiteral : P Pat := do
   lexSym "]"
   lexSym ":"
   let bTy ← pCoreBaseType
-  let innerBTy := ensureListBTy bTy
+  let innerBTy ← ensureListBTy bTy
   return (mkListPat innerBTy pats)
 
 /-- Parse a pattern atom (everything except ::). -/
@@ -1129,7 +1252,7 @@ private partial def pPatternAtom : P Pat :=
   <|> pPatternWildcard
 
 /-- Parse a pattern. Handles right-associative :: cons. -/
-partial def pPattern : P Pat := do
+private partial def pPattern : P Pat := do
   let p1 ← pPatternAtom
   match ← attempt (some <$> lexSym "::") <|> pure none with
   | some _ =>
@@ -1139,10 +1262,14 @@ partial def pPattern : P Pat := do
 
 end
 
+end Reader
+
 /-- Parse a value as a pexpr. Defined outside the mutual block since it only calls pValue. -/
 partial def pPexprValue : P (generic_pexpr Unit sym) := do
   let v ← pValue
   return (mkPE (PEval v))
+
+namespace Reader
 
 /-! ## Pexpr mutual block -/
 
@@ -1160,14 +1287,14 @@ private partial def pPexprMinus : P PE := do
   lexSym "-"
   -- Zero-discrepancy Z2-CP-01: `-inf` / `-nan` are single float VALUES in the
   -- pp's output (`string_of_float neg_infinity` = "-inf"), not `0 - inf`.
-  let special ← attempt (do
-      let id ← lexIdent
-      if id == "inf" then pure (some (-(1.0 / 0.0 : Float)))
-      else if id == "nan" then pure (some (-(0.0 / 0.0 : Float)))
-      else fail "not a float special") <|> pure none
-  match special with
-  | some f => return (mkPE (PEval (Vobject (OVfloating f))))
-  | none =>
+  if inputKind.isDump then
+    let special ← attempt (do
+        let id ← lexIdent
+        if id == "inf" then pure (some (-(1.0 / 0.0 : Float)))
+        else if id == "nan" then pure (some (-(0.0 / 0.0 : Float)))
+        else fail "not a float special") <|> pure none
+    if let some f := special then
+      return (mkPE (PEval (Vobject (OVfloating f))))
   -- core_parser.mly:1595-1597 `MINUS _pe= pexpr`: the production's precedence
   -- is MINUS's (`%left PLUS MINUS`, :1192), so the operand extends over
   -- every HIGHER-precedence operator — `::` (:1193), `* / rem_t rem_f`
@@ -1210,7 +1337,7 @@ private partial def pPexprListEmpty : P PE := do
   lexSym "[]"
   lexSym ":"
   let bTy ← pCoreBaseType
-  let innerBTy := ensureListBTy bTy
+  let innerBTy ← ensureListBTy bTy
   return (mkPE (PEctor (Cnil innerBTy) []))
 
 private partial def pPexprListLiteral : P PE := do
@@ -1219,7 +1346,7 @@ private partial def pPexprListLiteral : P PE := do
   lexSym "]"
   lexSym ":"
   let bTy ← pCoreBaseType
-  let innerBTy := ensureListBTy bTy
+  let innerBTy ← ensureListBTy bTy
   return (mkListPE innerBTy pes)
 
 private partial def pPexprTuple : P PE := do
@@ -1244,12 +1371,12 @@ private partial def pPexprListNoAnnot : P PE := do
   lexSym "]"
   return (mkListPE BTy_unit pes)
 
-partial def pPexprAtom (minPrec : Nat := 0) : P PE := do
+private partial def pPexprAtom (minPrec : Nat := 0) : P PE := do
   -- Dispatch on first character to avoid trying all alternatives
   let c ← peek?
   match c with
   | some '(' => (attempt pPexprParen) <|> (attempt pPexprTuple) <|> (attempt pPexprStruct) <|> pPexprUnion
-  | some '[' => (attempt pPexprListLiteral) <|> (attempt pPexprListEmpty) <|> pPexprListNoAnnot
+  | some '[' => (attempt pPexprListLiteral) <|> (attempt pPexprListEmpty) <|> dumpOnly pPexprListNoAnnot
   | some '-' => pPexprMinus
   | some '<' =>
       -- Fix 4: impl constant or impl function call <name>(args)
@@ -1264,12 +1391,22 @@ partial def pPexprAtom (minPrec : Nat := 0) : P PE := do
         lexSym ")"
         return (mkPE (PEcall (Impl ic) args))
       | _ => return (mkPE (PEimpl ic))
-  | some '\'' => pPexprValue  -- ctype value in quotes
+  | some '\'' => do
+    -- A printed Vctype uses the AIL dialect. Source uses the Core
+    -- grammar, in which () is an empty prototype (mly:1320–1327).
+    if inputKind.isDump then pPexprValue
+    else return (mkPE (PEval (Vctype (← pCoreCtype))))
   | _ =>
     -- Keyword-based dispatch
     let startB ← getByte   -- `$startpos` of the production (Z-01 Pos row)
     let id ← attempt (some <$> lexIdent) <|> pure none
-    match id with
+    -- The pp-only ctor spellings are ordinary identifiers in library
+    -- source (core_lexer.mll:83–84, Z2-CP-21).
+    let keyword := match inputKind, id with
+      | .dump, some "Cfvfromint" => some "Fvfromint"
+      | .dump, some "Civfromfloat" => some "Ivfromfloat"
+      | _, _ => id
+    match keyword with
     | some "undef" =>
       lexSym "("
       let ubStr ← lexDoubleAngle
@@ -1325,7 +1462,9 @@ partial def pPexprAtom (minPrec : Nat := 0) : P PE := do
       return (mkPE (PEnot pe))
     | some "memop" =>
       lexSym "("
-      let memop ← pPureMemop
+      -- core_parser.mly:1608 requires PURE_MEMOP_OP here. The lexer
+      -- emits no such token. Effectful memop uses a separate production.
+      let memop ← dumpOnly pPureMemop
       lexSym ","
       let pes ← sepByComma pPexpr
       lexSym ")"
@@ -1384,7 +1523,7 @@ partial def pPexprAtom (minPrec : Nat := 0) : P PE := do
       let pe2 ← pPexpr
       return (mkPE (PElet pat pe1 pe2))
     | some "if" =>
-      pPexprIfTail (minPrec > 0)
+      pPexprIfTail (inputKind.isDump && minPrec > 0)
     | some "case" =>
       let pe ← pPexpr
       lexKw "of"
@@ -1449,12 +1588,12 @@ partial def pPexprAtom (minPrec : Nat := 0) : P PE := do
       let pes ← sepByComma pPexpr
       lexSym ")"
       return (mkPE (PEctor CivXOR pes))
-    | some "Fvfromint" | some "Cfvfromint" =>   -- `Cfvfromint` = the pp spelling (Z2-CP-21, see pCtorName)
+    | some "Fvfromint" =>
       lexSym "("
       let pes ← sepByComma pPexpr
       lexSym ")"
       return (mkPE (PEctor Cfvfromint pes))
-    | some "Ivfromfloat" | some "Civfromfloat" =>   -- `Civfromfloat` = the pp spelling (Z2-CP-21)
+    | some "Ivfromfloat" =>
       lexSym "("
       let pes ← sepByComma pPexpr
       lexSym ")"
@@ -1474,16 +1613,14 @@ partial def pPexprAtom (minPrec : Nat := 0) : P PE := do
       lexSym "("
       let nm ← pName
       lexSym ")"
-      -- `Cfunction(sym)` is the pp of a PVfunction pointer value
-      -- (impl_mem.ml:567-568 pp_pointer_value) — a pp-only form (the
-      -- OCaml core grammar has no production for it). Parse it to the
-      -- real function pointer; exec resolves it via funinfo/call_proc
-      -- (arc-6 S1; the previous null_ptrval punt made every libc-internal
-      -- call die with "null function pointer").
-      match nm with
-      | generic_name.Sym s =>
-        return (mkPE (PEval (Vobject (OVpointer (CerbMem.funPtrval s)))))
-      | Impl _ => fail "Cfunction of an impl constant"
+      -- Hand-written Core uses the OCaml parser's null placeholder
+      -- (core_parser.mly:1540–1541, Z2-CP-19). In a dump this is the
+      -- printer's representation of a real function pointer
+      -- (impl_mem.ml:567–568), needed to execute libc-internal calls.
+      match inputKind, nm with
+      | .library, _ => return (mkPE (PEval (Vobject (OVpointer (CerbMem.nullPtrval (Ctype [] Void0))))))
+      | .dump, generic_name.Sym s => return (mkPE (PEval (Vobject (OVpointer (CerbMem.funPtrval s)))))
+      | .dump, Impl _ => fail "Cfunction of an impl constant"
     | some "IvMaxAlignment" =>
       -- core_parser.mly:1536-1537: `integer_ival (Z.of_int
       -- (Ocaml_implementation.(get ()).max_alignment))` — the IMPLEMENTATION
@@ -1520,8 +1657,8 @@ partial def pPexprAtom (minPrec : Nat := 0) : P PE := do
       -- token, a Parser.Error in pexpr position (zero-discrepancy Z2-CP-11:
       -- this made it `PEsym "_"`).
       if id == "_" then fail "CoreParser: `_` is not a pexpr (core_lexer.mll:328 UNDERSCORE; zero-discrepancy Z2-CP-11)"
-      else if id == "inf" then return (mkPE (PEval (Vobject (OVfloating (1.0 / 0.0 : Float)))))
-      else if id == "nan" then return (mkPE (PEval (Vobject (OVfloating (0.0 / 0.0 : Float)))))
+      else if inputKind.isDump && id == "inf" then return (mkPE (PEval (Vobject (OVfloating (1.0 / 0.0 : Float)))))
+      else if inputKind.isDump && id == "nan" then return (mkPE (PEval (Vobject (OVfloating (0.0 / 0.0 : Float)))))
       -- Handle __conv_int__
       else if id == "__conv_int__" then
         lexSym "("
@@ -1531,7 +1668,7 @@ partial def pPexprAtom (minPrec : Nat := 0) : P PE := do
         lexSym ")"
         return (mkPE (PEconv_int ity pe))
       -- Handle wrapI_* and catch_exceptional_condition_* variants
-      else if id.startsWith "wrapI_" then
+      else if id.startsWith "wrapI_" && (inputKind.isDump || sourceKeywords.contains id) then
         let iop' ← match pIopFromStr "wrapI" id with
           | .ok i => pure i
           | .error e => fail e
@@ -1543,7 +1680,7 @@ partial def pPexprAtom (minPrec : Nat := 0) : P PE := do
         let pe2 ← pPexpr
         lexSym ")"
         return (mkPE (PEwrapI ity iop' pe1 pe2))
-      else if id.startsWith "catch_exceptional_condition_" then
+      else if id.startsWith "catch_exceptional_condition_" && (inputKind.isDump || sourceKeywords.contains id) then
         let iop' ← match pIopFromStr "catch_exceptional_condition" id with
           | .ok i => pure i
           | .error e => fail e
@@ -1566,8 +1703,8 @@ partial def pPexprAtom (minPrec : Nat := 0) : P PE := do
           return (mkPE (PEcall (Sym s) args))
         | _ => return (mkPE (PEsym s))  -- just a variable
     | none =>
-      -- Try numeric literal (integer or float)
-      match ← lexNumLit with
+      let number ← if inputKind.isDump then lexNumLit else NumLit.int <$> lexSourceInt
+      match number with
       | .int n => return (mkPE (PEval (Vobject (OVinteger (CerbMem.integerIval n)))))
       | .float f => return (mkPE (PEval (Vobject (OVfloating (f)))))
 
@@ -1582,24 +1719,16 @@ promotion wrapper `if all_values_representable_in(T1,T2) then
 conv_int(…) else conv_int(…)` (its branches are always calls — atoms),
 appearing either as a binop RHS (`conv_int(…) < if …`) or as the FIRST
 atom of an if condition (`if if …`, 39 sites in the pinned libc dump).
-Hand-written std.core has NEITHER shape (verified: no binop-then-`if`
-and no `if if`), but DOES have if-branches that are binop expressions
-(`else 2^width + n`, std.core:143), so if-branches must stay greedy by
-default. Resolution: an `if` parsed as a binop operand (minPrec > 0) or
-as the leading atom of an if-CONDITION gets ATOM-BOUNDED branches
-(pPexprPrec 8 — no binops, no cons); all other ifs parse greedily.
-DECLARED (zero-discrepancy Z2-CP-05): the OCaml grammar resolves the SAME
-ambiguity the other way — `%nonassoc ELSE` is the LOWEST precedence
-(core_parser.mly:1118), so `a + if c then x else y * 2` has else-branch
-`y * 2` there; the two readings differ only on hand-written Core that mixes
-a binop operand with an unparenthesised `if` (no corpus does — the pp never
-parenthesises, and the elaborator's output shapes are the ones enumerated
-above). -/
+In a dump, bound the branches of such an if to atoms (pPexprPrec 8,
+no binops or cons). In library source, follow the OCaml grammar instead
+(Z2-CP-05). ELSE has the lowest precedence (core_parser.mly:1118),
+so the else branch of `a + if c then x else y * 2` includes the product.
+The condition can itself be a complete conditional. -/
 
 /-- Parse `cond then e1 else e2` after the `if` keyword; `bounded`
     restricts the branches to atoms (see the ambiguity note above). -/
 private partial def pPexprIfTail (bounded : Bool) : P PE := do
-  let pe1 ← pPexprCondChain
+  let pe1 ← if inputKind.isDump then pPexprCondChain else pPexpr
   lexKw "then"
   let pe2 ← if bounded then pPexprPrec 8 else pPexpr
   lexKw "else"
@@ -1654,7 +1783,7 @@ private partial def pPexprPrec (minPrec : Nat) : P PE := do
   pPexprBinopLoop lhs minPrec
 
 /-- Parse a pure expression with full operator precedence. -/
-partial def pPexpr : P PE := pPexprPrec 0
+private partial def pPexpr : P PE := pPexprPrec 0
 
 end
 
@@ -1754,13 +1883,9 @@ private partial def pActionSeqRMW : P Act := do
   lexSym "=>"
   let pe3 ← pPexpr
   lexSym ")"
-  -- DECLARED (zero-discrepancy Z2-CP-15, SUSPECT → tray candidate for Z4):
-  -- this is the faithful `SeqRMW (b, pe1, pe2, sym, pe3)`; the ORACLE's own
-  -- grammar action (core_parser.mly:767-774) builds `SeqRMW (b, pe1, pe3, sym,
-  -- pe3)` — it DROPS pe2 (an upstream parser bug). Unreachable in the pipeline:
-  -- the 199 `seq_rmw` of tests/libc/libc.core are pp → THIS parser, matching
-  -- the oracle's in-memory (elaborated, not parsed) AST; hand-written Core
-  -- with seq_rmw exists in no corpus.
+  -- Keep the actual address. The libc dump represents an elaborated
+  -- AST. OCaml loses this operand when parsing library source, so
+  -- relocAct rejects it at runtime admission (Z2-CP-15, tray 35).
   return (SeqRMW false pe1 pe2 s pe3)
 
 private partial def pActionSeqRMWForward : P Act := do
@@ -2039,19 +2164,16 @@ fwrite path, arc-6 S1). RULE: a `;`-sequel is consumed only if its
 first token's column is ≥ the column at which the current sequence's
 first expression started; otherwise the `;` is left for the enclosing
 (shallower) sequence.
-DECLARED (zero-discrepancy Z2-CP-06): the OCaml grammar is layout-blind —
-`%right SEMICOLON` (core_parser.mly:1134) with ELSE lowest (:1118) puts an
-OUTDENTED `; e3` after an `if` INSIDE the else branch; this parser reads the
-pp's layout instead (the dump is only ever pp output, where indentation and
-structure agree by construction). Hand-written std.core has zero `;`
-sequencing; the readings differ only on hand-written Core. -/
+This rule is for dumps alone (Z2-CP-06). In library source `;`
+binds more tightly than IN and ELSE regardless of indentation
+(core_parser.mly:1118, 1132–1134). Parentheses delimit the inner scope. -/
 
 -- Handle semicolon sequencing: e1 ; e2 (layout rule above)
 private partial def pExprSeq (startCol : Nat) (lhs : Expr') : P Expr' := do
   let seq ← attempt (do
       lexSym ";"
-      let c ← getCol
-      if c < startCol then fail "outdented ;-sequel belongs to an enclosing sequence"
+      if inputKind.isDump then
+        if (← getCol) < startCol then fail "outdented ;-sequel belongs to an enclosing sequence"
       pure true) <|> pure false
   if seq then
     let rhs ← pExpr
@@ -2059,12 +2181,14 @@ private partial def pExprSeq (startCol : Nat) (lhs : Expr') : P Expr' := do
   else return lhs
 
 /-- Parse an effectful expression. -/
-partial def pExpr : P Expr' := do
-  let col ← getCol
+private partial def pExpr : P Expr' := do
+  let col ← if inputKind.isDump then getCol else pure 0
   let lhs ← pExprAtom
   pExprSeq col lhs
 
 end
+
+end Reader
 
 /-! ## Top-level Declaration Parsers -/
 
@@ -2089,7 +2213,7 @@ private partial def pParamList : P (List (sym × core_base_type)) := do
   let params ← sepByComma (do
     let s ← lexSymId
     lexSym ":"
-    let bTy ← pCoreBaseType
+    let bTy ← Reader.pCoreBaseType
     return (s, bTy))
   lexSym ")"
   return params
@@ -2135,17 +2259,17 @@ private partial def pFunDecl : P Decl := do
     | .ok _ => pure ()
     let params ← pParamList
     lexSym ":"
-    let bTy ← pCoreBaseType
+    let bTy ← Reader.pCoreBaseType
     lexSym ":="
-    let body ← pPexpr
+    let body ← Reader.pPexpr
     return (Decl.implDecl iCst (IFun bTy params body))
   | _ =>
     let s ← lexSymId
     let params ← pParamList
     lexSym ":"
-    let bTy ← pCoreBaseType
+    let bTy ← Reader.pCoreBaseType
     lexSym ":="
-    let body ← pPexpr
+    let body ← Reader.pPexpr
     return (Decl.funDecl s (Fun bTy params body))
 
 /-- Parse a proc declaration.
@@ -2184,21 +2308,22 @@ private partial def pProcDecl : P Decl := do
   -- Proc definition win (see Main.loadLibc).
   match ← attempt (some <$> (do
       lexSym "("
-      let tys ← sepByComma pCoreBaseType
+      let tys ← sepByComma Reader.pCoreBaseType
       lexSym ")"
       -- a following ':' would mean this was really a zero-arg full proc
       match ← peek? with
       | some ':' => fail "full proc, not a decl"
       | _ => pure tys)) <|> pure none with
   | some tys =>
+    unless inputKind.isDump do fail "a library procedure must have a body"
     return (Decl.procDecl s attrs.head? (ProcDecl loc0 BTy_unit tys))
   | none =>
   let params ← pParamList
   lexSym ":"
   lexKw "eff"
-  let bTy ← pCoreBaseType
+  let bTy ← Reader.pCoreBaseType
   lexSym ":="
-  let body ← pExpr
+  let body ← Reader.pExpr
   -- hasAilname (core_parser.mly:48-52): first attribute wins
   return (Decl.procDecl s attrs.head? (Proc loc0 none bTy params body))
 
@@ -2238,9 +2363,9 @@ private partial def pDefDecl : P Decl := do
     | .error e => fail e
     | .ok _ => pure ()
     lexSym ":"
-    let bTy ← pCoreBaseType
+    let bTy ← Reader.pCoreBaseType
     lexSym ":="
-    let body ← pPexpr
+    let body ← Reader.pPexpr
     return (Decl.implDecl iCst (Def bTy body))
   | _ =>
     (attempt pDefStruct) <|> pDefUnion
@@ -2250,7 +2375,7 @@ private partial def pGlobDecl : P Decl := do
   lexKw "glob"
   let s ← lexSymId
   lexSym ":"
-  let bTy ← pCoreType
+  let bTy ← Reader.pCoreType
   -- Parse required [ailctype = 'ctype'] attribute
   lexSym "["
   lexKw "ail_ctype"
@@ -2258,7 +2383,7 @@ private partial def pGlobDecl : P Decl := do
   let ct ← pCoreCtype
   lexSym "]"
   lexSym ":="
-  let body ← pExpr
+  let body ← Reader.pExpr
   return (Decl.globDecl s (GlobalDef (bTy, ct) body))
 
 /-- Parse a builtin declaration. -/
@@ -2266,11 +2391,11 @@ private partial def pBuiltinDecl : P Decl := do
   lexKw "builtin"
   let s ← lexSymId
   lexSym "("
-  let paramTys ← sepByComma pCoreBaseType
+  let paramTys ← sepByComma Reader.pCoreBaseType
   lexSym ")"
   lexSym ":"
   lexKw "eff"
-  let bTy ← pCoreBaseType
+  let bTy ← Reader.pCoreBaseType
   return (Decl.builtinDecl s (BuiltinDecl loc0 bTy paramTys))
 
 /-- Parse a single top-level declaration. -/
@@ -2394,15 +2519,8 @@ private partial def pCoreFileGo (result : CoreFile) : P CoreFile := do
       | Decl.procDecl s ailname? d =>
         -- register_ailname (core_parser.mly:157-159, called :1037-1041):
         -- only attribute-carrying procs land in ailnames.
-        -- DUPLICATE-ailname divergence (arc-5 audit 2, F4,
-        -- documented-deliberate): OCaml registers declarations via foldrM
-        -- (core_parser.mly:135-137) — the list is folded from the RIGHT,
-        -- so on duplicate ailnames the FIRST-in-file registration is
-        -- Pmap.add'ed last and WINS. We collect in file order here and
-        -- Main.lean builds the map with a foldl fromList, so LAST-in-file
-        -- wins. std.core is ailname-duplicate-free (verified), so the
-        -- divergence is unreachable today; align only if a real need
-        -- appears.
+        -- Preserve file order. Main.loadCoreStdlib keeps the first
+        -- occurrence of a repeated ailname as in OCaml's right fold.
         { result with
           procs := result.procs ++ [(s, d)],
           ailnames := match ailname? with
@@ -2426,7 +2544,17 @@ private partial def pCoreFile : P CoreFile := do
     fail "CoreParser: a Core file needs at least one declaration (core_parser.mly:1215-1217 nonempty_list; zero-discrepancy Z2-CP-11)"
   return cf
 
-/-! ## Entry point -/
+end
+
+/-! ## Entry points
+
+The standalone expression parsers keep the original dump dialect. -/
+
+def pPattern : P Pat := @Reader.pPattern .dump
+def pPexprAtom (minPrec : Nat := 0) : P PE := @Reader.pPexprAtom .dump minPrec
+def pPexpr : P PE := @Reader.pPexpr .dump
+def pExpr : P Expr' := @Reader.pExpr .dump
+
 
 /-! ### The symbol-hash collision tripwire (arc-14 S1 F3, sem:G6)
 
@@ -2546,12 +2674,12 @@ private def scanHashCollisions (input : String) : Option (String × String) :=
     Fails if parsing produces an error (an EMPTY file is a parse error,
     Z2-CP-11). FAIL-STOPS (arc-14 F3, sem:G6) if the input contains two
     distinct hash-colliding identifiers — see the tripwire note above. -/
-private def parseRaw (input : String) : Except String CoreFile :=
+private def parseRaw (kind : InputKind) (input : String) : Except String CoreFile :=
   match scanHashCollisions input with
   | some (a, b) =>
     .error s!"SYMBOL-HASH COLLISION (fail-stop): distinct Core identifiers '{a}' and '{b}' share String.hash {a.hash}; CoreParser symbol identity (mkSym) would silently conflate them (arc-14 F3 tripwire, cf. the CERB_FRESH_BASE floor probe)"
   | none =>
-    match pCoreFile.run input with
+    match (@pCoreFile kind).run input with
     | .ok cf => .ok cf
     | .error e => .error s!"parse error: {e}"
 
@@ -2639,10 +2767,30 @@ private def relocAnnots (ctx : RelocCtx) (annots : List annot) : List annot :=
     | Aloc l => Aloc (relocLoc ctx l)
     | a => a
 
+/-- Both the library resolver and the dump loader visit the struct and
+    union tags inside a ctype. Only the former needs lexical state. -/
+private partial def mapCtypeTagsM {m : Type → Type} [Monad m]
+    (tag : sym → m sym) : ctype → m ctype
+  | Ctype annots ty => do
+    let go := mapCtypeTagsM tag
+    let ty' ← match ty with
+      | Void0 | Basic _ | Byte => pure ty
+      | Array0 t n => do pure (Array0 (← go t) n)
+      | Function (qs, ret) params var => do
+        let rt ← go ret
+        let ps ← params.mapM fun (q, t, b) => do pure (q, ← go t, b)
+        pure (Function (qs, rt) ps var)
+      | FunctionNoParams (qs, ret) => do pure (FunctionNoParams (qs, ← go ret))
+      | Pointer qs t => Pointer qs <$> go t
+      | Atomic t => Atomic <$> go t
+      | Struct s => Struct <$> tag s
+      | Union0 s => Union0 <$> tag s
+    return Ctype annots ty'
+
 /-! ### Library bindings
 
-Resolve local names during the location walk. Only `parseLibraryFile`
-enables allocation. The raw dump loader still needs the name-interned
+Resolve local names during the location walk. Only the runtime readers
+enable allocation. The raw dump loader still needs the name-interned
 tree for its transport checks and metadata join.
 
 `Symbol.symbol_compare` uses the digest and number, ignoring the description.
@@ -2656,15 +2804,15 @@ builds. As before, program symbols use the program's own nonempty digest.
 The ordinary environment mirrors `register_sym`, `lookup_sym`, `under_scope`
 (core_parser.mly:175–214). A scope restores the bindings, never the supply.
 A name with no local binding keeps its interned identity, including imported
-stdlib references in the implementation. Tags and members are not variable
-occurrences. This is not a validator for arbitrary hand-written Core. -/
+stdlib references in the implementation. OCaml also looks up certain tag
+symbols in this same environment, even if a local shadows a top-level name.
+Member identifiers are separate. This does not validate arbitrary Core. -/
 
 private structure RelocState where
   next? : Option Nat := none
   vars : List (sym × sym) := []
-  labels : List (sym × sym) := []
-  saves : List sym := []
-  badLabel? : Option (sym × Nat) := none
+  globals? : Option (List sym) := none
+  error? : Option String := none
 
 private abbrev RelocM := StateM RelocState
 
@@ -2674,44 +2822,44 @@ private def underScope (body : RelocM α) : RelocM α := do
   modify fun st => { st with vars := outer }
   return result
 
-private def freshLocal (n : Nat) (s : sym) : RelocM sym := do
-  modify fun st => { st with next? := some (n + 2) }
-  let (Symbol d _ desc) := s
-  return Symbol d n desc
-
 private def bindLocal (s : sym) : RelocM sym := do
   let some n := (← get).next? | return s
-  let id ← freshLocal n s
-  modify fun st => { st with vars := (s, id) :: st.vars }
+  let (Symbol d _ desc) := s
+  let id := Symbol d n desc
+  modify fun st => { st with next? := some (n + 2), vars := (s, id) :: st.vars }
   return id
 
+private def resolutionError (msg : String) : RelocM Unit :=
+  modify fun st => { st with error? := st.error? <|> some msg }
+
 private def resolveLocal (s : sym) : RelocM sym := do
-  return ((← get).vars.lookup s).getD s
+  let st ← get
+  if let some bound := st.vars.lookup s then return bound
+  if let some names := st.globals? then
+    unless names.contains s do
+      let (Symbol _ _ desc) := s
+      resolutionError s!"unresolved symbol {show_symbol_description desc}"
+  return s
+
+/-- Only quoted type values go through symbolify_ctype (core_parser.mly:
+    247–289, 352–354). The types inside NULL, array_shift, static kills and
+    Core base types keep their parsed tags. -/
+private def resolveCtype (ty : ctype) : RelocM ctype := do
+  if (← get).next?.isNone then return ty
+  mapCtypeTagsM resolveLocal ty
 
 private def resolveName : generic_name sym → RelocM (generic_name sym)
   | Sym s => Sym <$> resolveLocal s
   | Impl c => pure (Impl c)
 
-/-- Labels are visible throughout a procedure, even before the save
-    (core_parser.mly:709–738, 826–878). Allocate on first mention, check
-    for exactly one definition at the end and forget the whole table. -/
-private def resolveLabel (s : sym) (declaration : Bool) : RelocM sym := do
-  let some n := (← get).next? | return s
-  if declaration then modify fun st => { st with saves := s :: st.saves }
-  if let some id := (← get).labels.lookup s then return id
-  let id ← freshLocal n s
-  modify fun st => { st with labels := (s, id) :: st.labels }
-  return id
-
-private def withLabels (body : RelocM α) : RelocM α := do
-  let result ← body
-  let st ← get
-  let mut bad := st.badLabel?
-  for (s, _) in st.labels do
-    let count := st.saves.count s
-    if count != 1 && bad.isNone then bad := some (s, count)
-  set { st with labels := [], saves := [], badLabel? := bad }
-  return result
+/-- Only the general-file parser registers labels (core_parser.mly:941).
+    The standard library goes through symbolify_std (1027–1046), so any
+    save or run fails lookup_label (709–738). Keep the first offender for
+    the runtime readers. Dump parsing and standalone stamping still succeed. -/
+private def noteLabel (s : sym) : RelocM Unit := do
+  if (← get).next?.isSome then
+    let (Symbol _ _ desc) := s
+    resolutionError s!"unresolved label {show_symbol_description desc} in runtime library (save/run)"
 
 /-- Subpatterns bind left to right, so the last occurrence of a name
     wins (core_parser.mly:309–319, mapM). Each arm has its own scope. -/
@@ -2727,20 +2875,36 @@ private def relocArm (ctx : RelocCtx) (go : α → RelocM α) (arm : Pat × α) 
     let pat ← relocPat ctx arm.1
     return (pat, ← go arm.2)
 
+/-- Source constructor arities enforced by symbolify_pexpr
+    (core_parser.mly:364–496). Arrays and tuples are variadic. -/
+private def ctorArity : ctor → Option Nat
+  | Cnil _ | CivNULLcap _ => some 0
+  | Cspecified | Cunspecified | Cfvfromint | Civmax | Civmin | Civsizeof | Civalignof => some 1
+  | Ccons | CivCOMPL | Civfromfloat => some 2
+  | CivAND | CivOR | CivXOR => some 3
+  | Ctuple | Carray => none
+
 private partial def relocPE (ctx : RelocCtx) : PE → RelocM PE
   | Pexpr annots bty pe_ => do
     let r := relocPE ctx
     let node ← match pe_ with
       | PEsym s => PEsym <$> resolveLocal s
       | PEimpl c => pure (PEimpl c)
+      | PEval (Vctype ty) => do pure (PEval (Vctype (← resolveCtype ty)))
       | PEval v => pure (PEval v)
       | PEconstrained xs => PEconstrained <$> xs.mapM fun (c, pe) => do pure (c, ← r pe)
       | PEundef loc ub => pure (PEundef (relocLoc ctx loc) ub)
       | PEerror str pe => PEerror str <$> r pe
-      | PEctor c pes => PEctor c <$> pes.mapM r
+      | PEctor c pes => do
+        if (← get).next?.isSome then
+          if let some n := ctorArity c then
+            unless pes.length == n do
+              resolutionError s!"wrong number of constructor arguments (expected {n}, got {pes.length})"
+        PEctor c <$> pes.mapM r
       | PEcase pe alts => do pure (PEcase (← r pe) (← alts.mapM (relocArm ctx r)))
       | PEarray_shift pe1 ty pe2 => do pure (PEarray_shift (← r pe1) ty (← r pe2))
-      | PEmember_shift pe s id => do pure (PEmember_shift (← r pe) s id)
+      -- Like PEstruct and PEunion (core_parser.mly:511–518, 539–546).
+      | PEmember_shift pe s id => do pure (PEmember_shift (← r pe) (← resolveLocal s) id)
       | PEmemop op pes => PEmemop op <$> pes.mapM r
       | PEnot pe => PEnot <$> r pe
       | PEop op pe1 pe2 => do pure (PEop op (← r pe1) (← r pe2))
@@ -2748,8 +2912,10 @@ private partial def relocPE (ctx : RelocCtx) : PE → RelocM PE
       | PEwrapI ity iop pe1 pe2 => do pure (PEwrapI ity iop (← r pe1) (← r pe2))
       | PEcatch_exceptional_condition ity iop pe1 pe2 => do
         pure (PEcatch_exceptional_condition ity iop (← r pe1) (← r pe2))
-      | PEstruct s fields => PEstruct s <$> fields.mapM fun (id, pe) => do pure (id, ← r pe)
-      | PEunion s id pe => PEunion s id <$> r pe
+      | PEstruct s fields => do
+        let tag ← resolveLocal s
+        PEstruct tag <$> fields.mapM fun (id, pe) => do pure (id, ← r pe)
+      | PEunion s id pe => do pure (PEunion (← resolveLocal s) id (← r pe))
       | PEcfunction pe => PEcfunction <$> r pe
       | PEmemberof s id pe => PEmemberof s id <$> r pe
       | PEcall nm pes => do pure (PEcall (← resolveName nm) (← pes.mapM r))
@@ -2776,8 +2942,12 @@ private def relocAct (ctx : RelocCtx) (act : Act) : RelocM Act := do
   | Store0 f a b c mo => return Store0 f (← r a) (← r b) (← r c) mo
   | Load0 a b mo => return Load0 (← r a) (← r b) mo
   | SeqRMW f a b s c =>
-    -- Only the update sees s (core_parser.mly:767–774). Keep the address
-    -- operand as parsed, as explained at pActionSeqRMW.
+    -- OCaml substitutes the update for the address in both forms
+    -- (core_parser.mly:767–774). A standard library containing this
+    -- action can execute on Lean where OCaml fails. Preserve the operands
+    -- for dumps and inspection, but do not admit such a runtime.
+    if (← get).globals?.isSome then
+      resolutionError "unsupported seq_rmw or seq_rmw_with_forward in library source (OCaml discards the address, tray 35)"
     let ty ← r a
     let addr ← r b
     underScope do
@@ -2798,14 +2968,15 @@ private def relocAction (ctx : RelocCtx) : generic_action Unit Unit sym → Relo
   | Action loc a act => Action (relocLoc ctx loc) a <$> relocAct ctx act
 
 /-- A let or sequence binds only in its continuation (core_parser.mly:
-    664–670, 688–702). A save first resolves *all* defaults outside the
-    new scope, then registers its parameters left to right. -/
+    664–670, 688–702). -/
 private partial def relocE (ctx : RelocCtx) : Expr' → RelocM Expr'
   | Expr annots e_ => do
     let r := relocE ctx
     let rp := relocPE ctx
     let node ← match e_ with
       | Epure pe => Epure <$> rp pe
+      | Ememop (PtrMemberShift s id) pes => do -- core_parser.mly:598–604
+        pure (Ememop (PtrMemberShift (← resolveLocal s) id) (← pes.mapM rp))
       | Ememop op pes => Ememop op <$> pes.mapM rp
       | Eaction (Paction pol act) => do pure (Eaction (Paction pol (← relocAction ctx act)))
       | Ecase pe alts => do pure (Ecase (← rp pe) (← alts.mapM (relocArm ctx r)))
@@ -2827,12 +2998,13 @@ private partial def relocE (ctx : RelocCtx) : Expr' → RelocM Expr'
         pure (Esseq pat' init body)
       | Ebound e => Ebound <$> r e
       | End es => End <$> es.mapM r
-      | Esave (s, ty) params e => underScope do
-        let label ← resolveLabel s true
+      | Esave (s, ty) params e => do
+        noteLabel s
         let defaults ← params.mapM fun (p, (info, pe)) => do pure (p, (info, ← rp pe))
-        let params' ← defaults.mapM fun (p, rest) => do pure (← bindLocal p, rest)
-        pure (Esave (label, ty) params' (← r e))
-      | Erun a s pes => do pure (Erun a (← resolveLabel s false) (← pes.mapM rp))
+        pure (Esave (s, ty) defaults (← r e))
+      | Erun a s pes => do
+        noteLabel s
+        Erun a s <$> pes.mapM rp
       | Epar es => Epar <$> es.mapM r
       | Ewait tid => pure (Ewait tid)
       | Eannot dyns e => Eannot dyns <$> r e
@@ -2848,7 +3020,7 @@ private def relocParams (ps : List (sym × core_base_type)) : RelocM (List (sym 
 private def relocFunDecl (ctx : RelocCtx) : generic_fun_map_decl Unit Unit → RelocM (generic_fun_map_decl Unit Unit)
   | Fun bty params pe => underScope do
     return Fun bty (← relocParams params) (← relocPE ctx pe)
-  | Proc loc me bty params e => withLabels <| underScope do
+  | Proc loc me bty params e => underScope do
     return Proc (relocLoc ctx loc) me bty (← relocParams params) (← relocE ctx e)
   | ProcDecl loc bty tys => pure (ProcDecl (relocLoc ctx loc) bty tys)
   | BuiltinDecl loc bty tys => pure (BuiltinDecl (relocLoc ctx loc) bty tys)
@@ -2859,7 +3031,7 @@ private def relocImplDecl (ctx : RelocCtx) : generic_impl_decl Unit → RelocM (
     return IFun bty (← relocParams params) (← relocPE ctx pe)
 
 private def relocGlob (ctx : RelocCtx) : generic_globs Unit Unit → RelocM (generic_globs Unit Unit)
-  | GlobalDef tys e => withLabels (GlobalDef tys <$> relocE ctx e)
+  | GlobalDef tys e => GlobalDef tys <$> relocE ctx e
   | GlobalDecl tys => pure (GlobalDecl tys)
 
 private def relocCoreFile (ctx : RelocCtx) (cf : CoreFile) : RelocM CoreFile := do
@@ -2917,20 +3089,50 @@ def stampLibraryFile (file : String) (input : String) (cf : CoreFile) : CoreFile
     `Loc.unknown`, so these nodes print and classify exactly as before the
     Z-01 Pos row (`relocFile`'s `lib := none`). -/
 def parseFile (input : String) : Except String CoreFile :=
-  (parseRaw input).map (relocFile { lib := none })
+  (parseRaw .dump input).map (relocFile { lib := none })
 
-/-- Parse a LIBRARY `.core`/`.impl` file loaded from `file` (the runtime
-    tree: std.core, the impl file), resolve local bindings and stamp nodes
-    — the mirror of the OCaml parser's `region ($startpos, $endpos)`:
-    exact (line, column) on the `PEundef` and `Action` nodes (the two
-    behaviour-bearing node classes, Z-01 Pos row), file-only on the rest
-    (the section comment). -/
-def parseLibraryFile (file : String) (input : String) : Except String CoreFile := do
-  let raw ← parseRaw input
-  let (cf, st) := (relocCoreFile (libraryCtx file input) raw).run { next? := some (2^64) }
-  if let some (Symbol _ _ desc, n) := st.badLabel? then
-    throw s!"CoreParser: label {show_symbol_description desc} has {n} save definitions in its body, expected one"
+/-- Resolve local bindings and stamp runtime positions. The driver
+    supplies all visible declarations before resolving any bodies. -/
+private def parseRuntime (file input : String)
+    (visible : CoreFile → Except String (Option (List sym))) : Except String CoreFile := do
+  let raw ← parseRaw .library input
+  let names ← visible raw
+  let (cf, st) := (relocCoreFile (libraryCtx file input) raw).run
+    { next? := some (2^64), globals? := names }
+  if let some msg := st.error? then throw ("CoreParser: " ++ msg)
   return cf
+
+/-- Parse a single library without an import environment. Unbound names
+    remain interned. For execution use parseStdFile and parseImplFile. -/
+def parseLibraryFile (file input : String) : Except String CoreFile :=
+  parseRuntime file input fun _ => pure none
+
+private def stdNames (cf : CoreFile) : List sym :=
+  (cf.funs ++ cf.procs ++ cf.builtins).map Prod.fst
+
+/-- StdMode starts without imports and registers all declarations before
+    resolving references (core_parser_driver.ml:38–39, core_parser.mly:981–1049). -/
+def parseStdFile (file input : String) : Except String CoreFile :=
+  parseRuntime file input fun cf => do
+    unless cf.impls.isEmpty && cf.globs.isEmpty && cf.tagDefs.isEmpty do
+      throw "CoreParser: invalid declaration in the standard library"
+    let names := stdNames cf
+    unless names.eraseDups.length == names.length do
+      throw "CoreParser: duplicate declaration in the standard library"
+    return some names
+
+/-- The implementation imports the std symbols and may declare additional
+    aggregate names. Register them before reading any definitions, even
+    though only the implementation map is returned to the driver
+    (core_parser_driver.ml:41–56, core_parser.mly:881–917, 970–979). -/
+def parseImplFile (std : CoreFile) (file input : String) : Except String CoreFile :=
+  parseRuntime file input fun cf => do
+    unless !cf.impls.isEmpty && cf.globs.isEmpty && (stdNames cf).isEmpty do
+      throw "CoreParser: expected an implementation file"
+    let names := stdNames std ++ cf.tagDefs.map Prod.fst
+    unless names.eraseDups.length == names.length do
+      throw "CoreParser: duplicate declaration in the implementation"
+    return some names
 
 /-- Parse a .core file and return a human-readable summary. -/
 def parseFileSummary (input : String) : Except String String :=
@@ -2995,20 +3197,8 @@ structure RenameCtx where
 
 /-- Rename the struct/union tag symbols inside a ctype (public: the libc
     stitch compares ctypes in a tags-by-name frame with it). -/
-partial def renameCtype (ctx : RenameCtx) : ctype → ctype
-  | Ctype annots ty => Ctype annots (match ty with
-    | Void0 => Void0
-    | Basic b => Basic b
-    | Byte => Byte
-    | Array0 t n => Array0 (renameCtype ctx t) n
-    | Function (qs, ret) params var =>
-      Function (qs, renameCtype ctx ret)
-        (params.map fun (q, t, b) => (q, renameCtype ctx t, b)) var
-    | FunctionNoParams (qs, ret) => FunctionNoParams (qs, renameCtype ctx ret)
-    | Pointer qs t => Pointer qs (renameCtype ctx t)
-    | Atomic t => Atomic (renameCtype ctx t)
-    | Struct s => Struct (ctx.onTag s)
-    | Union0 s => Union0 (ctx.onTag s))
+def renameCtype (ctx : RenameCtx) (ty : ctype) : ctype :=
+  mapCtypeTagsM (m := Id) ctx.onTag ty
 
 private def renamePtrVal (ctx : RenameCtx) : CerbMem.PointerValue → CerbMem.PointerValue
   | .PV prov base => .PV prov (match base with

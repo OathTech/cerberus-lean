@@ -24,8 +24,9 @@ def indexKills (ids : List StorageInstanceId) : Std.TreeSet StorageInstanceId :=
 See `MemoryAccessProofs.dead_contains` in
 `test/Unit/MemoryAccessProofs.lean` for the kernel proof by induction.
 The set forgets insertion order and repeated occurrences. Proofs about
-the old list's exact shape need a membership formulation. Killing an
-allocation still retains its bytes and allocation metadata.
+the old list's exact shape need a membership formulation. When a kill
+retires an allocation, it removes the record from `allocations` and
+adds its ID to `deadAllocations`. Its bytes remain in `bytemap`.
 
 A refused monadic step now exposes `NDkilled (.Other (.MerrOther msg))`
 and preserves its input state. Only the diagnostic inside the reason
@@ -57,6 +58,11 @@ The input is a linked `file Unit`, before `convert_file`. Pass
 The normal CLI restrictions on switches and calls still apply.
 The runner also checks the Core calling convention and the address-space
 domain. It cannot infer the original supply, profile or digest from a file.
+Clients that import Cabs must run the same input checks as the CLI before
+linking. In particular, check the original source paths against the runtime
+root as in `Main.refuseLibraryLocations`. The linked file alone cannot
+establish which paths belong to the runtime. See
+[in-process consumers](../VALIDATION.md#3-every-known-lean-vs-oracle-difference-by-class).
 
 This is an IO entry point with process semantics. Refusals during
 admission write diagnostics and exit 2. A panic aborts the process.
