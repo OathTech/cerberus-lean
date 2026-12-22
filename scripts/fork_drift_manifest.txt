@@ -300,6 +300,15 @@
 # case. Only those comment lines change in the model and both outputs.
 # frontend/model/translation.lem 94baff8f... -> a6ef7429...
 # translation.ml 26fb6df6... -> 5ec3f31f...
+# D13 extension, tray 61, 2026-12-22. Before duplicating the lvalue,
+# translation checks typed Ail for observable address inputs, competing
+# calls and initializer stores. The constant evaluator uses the same
+# check with no known callees. Retire when upstream preserves one
+# lvalue evaluation, indivisibility w.r.t. calls and genuine UB035.
+# frontend/model/translation.lem a6ef7429... -> db5ebb21...
+# translation.ml 5ec3f31f... -> 784b46d3...
+# frontend/model/mini_pipeline.lem b270d75e... -> ff6d6814...
+# mini_pipeline.ml c1ee6191... -> c33440c0...
 [meta]
 merge-base=c3ff8c53f05982745f9b3a10b3d05442e214bcb5
 lem-pin=2220010bc25f0c5682d8200f016e786ee66d65c6
@@ -472,7 +481,7 @@ util/cerb_location.ml
 100644 ae79a26c1cfd62acdf18ca6479625de8db05e01f43bdc3dc829cc5a83f465111 frontend/model/loc.lem
 100644 c46738259b6d025a39f264e6ddd24b8fdb2c344531f9b2295607f0a4b2cf69bb frontend/model/mem.lem
 100644 e95bbe82ea284a4f8808af235b51ea9d09ec46078d3571dc69f87bec5cb2dbb7 frontend/model/mem_common.lem
-100644 b270d75e29898f48e10c313dac497160a72ae0b1096d81b1eed158b12e24be07 frontend/model/mini_pipeline.lem
+100644 ff6d68143e7d62016f7183ad754fe67b3857ffc4cfd7a99c9d03ea61b93aad54 frontend/model/mini_pipeline.lem
 100644 da04e3c262a6e776e977bac03e820d17a3c54065009ae7bd255bfadb900b9524 frontend/model/monadic_parsing.lem
 100644 96901cce75c3b731c48d96b84cf02f972f3ff0a135f276cdac6eb6883ddcadfb frontend/model/nondeterminism.lem
 100644 b8bd6d19e3130795183c9524fa62052e96b9497cb17ddca7e3763d9171791543 frontend/model/pp.lem
@@ -481,7 +490,7 @@ util/cerb_location.ml
 100644 d81120f3449bd1c2d1b2aa76a18c98b430b229980de2419a524a202db6f9636e frontend/model/state_exception_undefined.lem
 100644 4996c0a1b774bbd205b8aede4cb715314af33087279477adab4fc7721335780c frontend/model/std.lem
 100644 788193cf8aacf36dcc1bf6e89c0f10b5cfc94c61ac349ad870900c7570037492 frontend/model/symbol.lem
-100644 a6ef74296ea747f91a0a5aa40ec1918229ed7049403406f2bbaedd6c957ce325 frontend/model/translation.lem
+100644 db5ebb21c0ba76b3cc215dfb426923a8bcc3c46f3624d3235170009247a8c5fe frontend/model/translation.lem
 100644 1a86d76d73ca9782e0d2ad80146ab753894cb4507f7f1785c5bdc69962343197 frontend/model/translation_aux.lem
 100644 fc1a44000a799029e9f474e635f128e5b8965c7598c1f75f6c742743c04a63fd frontend/model/translation_effect.lem
 100644 9427c936dcfe2bb47a984c6d73db12bf1c7012bb85b0b63156b5edececf9bf7c frontend/model/utils.lem
@@ -545,10 +554,10 @@ a9152d3844113eb5f2bab0aa41ffefa3082516cc2ea687f4fac9948ed95066db driver.ml
 9dc6a079ae4b2773c177f599f9471014e1b3868883939bdc73365a4d7d056b75 genTyping.ml
 fe79f83fe9ae4b52448fa88935cf88df2a4d8e5b3b01b599f3e6585b5fd578e3 implementation.ml
 0471d6a212c273c515d525173d8003c7d10d559e5f91758820708ec69e52e6d5 mem_common.ml
-c1ee61917e12017392721248b79ce41340272da5d86f01f0b713812a0fb6f1af mini_pipeline.ml
+c33440c049995f665f9b8f60e3ece164deb8680852931c63b8464e92c055c09a mini_pipeline.ml
 6cc50123c4727ca848299fc38a7f62c889acd6e5f5c1ce5a5c732b52e9abd05c monadic_parsing.ml
 fa725f3e09e5ae317d685fda82c4be9dcfeca9a99ed47b1ebb4f2dd6a0a343b6 symbol.ml
-5ec3f31f6c920ee6ee8ce077ef7fcd97a0ba14e3a8c1ecfd0fcb367af27e8b2f translation.ml
+784b46d3917d616ac56d05743c42b91346c064e8f27dbdcf12178c7e7e5fa81e translation.ml
 7830dd06afde7a9b7aa3683086adc454a2d3c1eeca52c60752ad7e42887b9d53 translation_effect.ml
 [expected-cosmetic]
 e0a1740dc4f5a18b91e7d6cc7cde9d5f4189e74ab9ed2c2217fdc8c4dac9a185 cmm_csem.ml

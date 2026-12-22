@@ -56,14 +56,24 @@ REFUSED in the fork since 2026-10-29 (contract D13, record
 `translation.lem` arm (a postfix `++`/`--`, an assignment, a compound assignment — the prefix forms —, a comma, a
 call, an assert, a `va_*` builtin, a statement expression or a compound literal anywhere inside it) and a Lem
 `error` whose text carries the location. Not a fix for upstream: the report above stands and asks for the
-one-binding elaboration. Of the corpora the fork's lanes walk, one gcc-torture program meets the refusal,
+one-binding elaboration. In the October survey one gcc-torture program met that refusal,
 `gcc.c-torture/execute/990222-1.c` (`while ((*--ptr += 1) > '9') *ptr = '0';`), which upstream reports as
 `UB035_unsequenced_race` — a second, real-code witness for the "Description" above.
+
+## Additional fork refusal (2026-12-22)
+
+[The shared D13 check](../2026-12-22_compound-assignment-refusal-record.md)
+now also stops the three examples below in both fork engines. It
+looks for calls that may change the destination or an input to its
+address, including calls in a sibling operand. It also checks for
+observable address reads and [competing initializer stores](107-initializer-list-order.md).
+The observations below describe pristine and the earlier fork. The
+upstream repair still needs to preserve genuine unsequenced conflicts.
 
 ## When the right operand changes the address
 
 [AGENT 2026-12-22] The address can change even if the left expression
-has no side effect. This case passes the fork's D13 guard. The two
+has no side effect. This case passes the original syntactic guard. The two
 evaluations can read one element and write a different one.
 
 ```c
@@ -102,7 +112,7 @@ driver. Making `i` volatile leaves the original counts unchanged.
 
 Binding the destination once must preserve the possible orders with
 the right operand. The [shift type correction](105-compound-shift-count-width.md)
-does not address this. The fork mirrors this upstream defect without a diagnostic.
+addresses a separate arithmetic question. The fork now refuses this interference.
 
 ## When a call interrupts a compound assignment
 

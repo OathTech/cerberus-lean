@@ -88,10 +88,11 @@ The [pre-merge review](docs/2026-12-22_customer-premerge-review.md) records the 
   [Checks and limits](docs/2026-12-21_core-library-scopes-record.md).
 - **Compound shifts on `fix/customer-correctness` (D22).** [Tray 105](docs/upstream-tray/105-compound-shift-count-width.md)
   is fixed in the shared model. [Consumer impact](docs/2026-12-21_consumer-note-compound-shifts.md).
-  Two [shared assignment defects](docs/upstream-tray/61-compound-assignment-duplicates-left-operand.md#when-the-right-operand-changes-the-address)
-  remain. A call can change which object is designated or interrupt a
-  compound update on a single object. Both can give extra results and false
-  UB. The D13 refusal detects neither.
+  The [compound-assignment extension](docs/2026-12-22_compound-assignment-refusal-record.md)
+  refuses possible changes to the destination or its address during an
+  update, including a call in a sibling operand. [Tray 61](docs/upstream-tray/61-compound-assignment-duplicates-left-operand.md)
+  remains open for the semantic repair. Preserve ordinary unsequenced
+  conflicts as well as both permitted orders relative to a call.
   The two atomic conversion crashes in [tray 106](docs/upstream-tray/106-atomic-value-conversion.md)
   remain open. Both refinedc-lean reports are local drafts.
 - **On the work branch (1, 4, 7, 8, parts of 10 and 12).** Indexed dead allocations,
@@ -99,9 +100,11 @@ The [pre-merge review](docs/2026-12-22_customer-premerge-review.md) records the 
   constructors distinct from fuel, a linked-file library entry, a one-table layout path,
   and direct key checks for linking and name selection.
   [Consumer migration](docs/2026-12-21_consumer-note-customer-backlog.md).
-- **Separate Lem integration (11).** Direct map membership is on lem-lean's matching branch.
-  The [Lem handoff for 10, 11 and 12a](docs/2026-12-21_lem-handoff.md) covers the remaining work.
-  After Lem lands, repin the compiler and LemLib together, regenerate and run both tiers again.
+- **Separate Lem integration (10, 11 and 12a).** Lem `8ef02fa` includes
+  direct map membership, stored set orders and reader selection. See the
+  [original handoff](docs/2026-12-21_lem-handoff.md). The consumer still
+  needs a coordinated compiler and LemLib update, quotation and proof
+  changes, regeneration and both tiers of validation.
 - **Memory and driver (2, 3).** Unconditional byte deletion changes device reads under a
   nondefault address-space top. Trace suppression needs an explicit policy for consumers.
 - **Further optimization (4, 10, 12).** Immutable layout reuse, selective Lem readers and a
@@ -299,7 +302,9 @@ the outcome protocol; [USER 2026-10-20]); all three have landed, so the queue is
   ```text
   torture_success	tests/gcc-torture/breakdown/success/990222-1.c	UB_MATCH	UB:UB035_unsequenced_race
   ```
-  → both engines refuse. The one-binding elaboration stays upstream's to adopt (tray 61).
+  → both engines refuse. The December extension also changes the
+  historical score for `pr58943.c` at the next re-record. See tray 61
+  and the [consumer note](docs/2026-12-22_consumer-note-compound-assignment.md).
 - **Program termination with the C library linked** (trays 24 and 25; the true-bug audit of 2026-11-04 ranked them
   second with an impact upgrade: every `FILE` write after the first newline was lost; [USER 2026-11-04] agreed the fix
   pass) — **DONE 2026-11-06** (branch `fix/stdio-exit-flush`, contract D15, record

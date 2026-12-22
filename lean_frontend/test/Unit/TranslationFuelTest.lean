@@ -4,6 +4,25 @@ set_option autoImplicit false
 
 namespace TranslationFuelTest
 
+-- The D13 prepass can reach zero before the translator. Check its
+-- workers directly, including the call traversal on a shallow C tree.
+theorem compound_lhs_zero_boundary {α : Type} (e : expression α) :
+    compound_assign_lhs_has_side_effect_lemFuel 0 e =
+      failwithI CerbFuel.fuelExhaustedMsg := rfl
+
+theorem compound_expression_zero_boundary [LemFuel] (e : expression genTypeCategory) :
+    compound_expression_lemFuel 0 e =
+      failwithI CerbFuel.fuelExhaustedMsg := rfl
+
+theorem compound_statement_zero_boundary [LemFuel] (s : statement genTypeCategory) :
+    compound_statement_lemFuel 0 s =
+      failwithI CerbFuel.fuelExhaustedMsg := rfl
+
+theorem compound_conflict_zero_boundary (effects : compound_effects)
+    (watched : List (Option sym)) (seen : Pset sym) :
+    (compound_conflict_lemFuel 0 effects watched seen : List (Option sym) → Bool) =
+      failwithI CerbFuel.fuelExhaustedMsg := rfl
+
 -- impl-profile S1 (2026-11-22): every statement below holds for EVERY implementation
 -- profile (none reads plain `char`'s signedness); the instance is a bound variable.
 variable [CerberusImpl.ImplProfile]

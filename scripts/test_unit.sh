@@ -266,7 +266,7 @@ fi
 
 # Fuel-parametricity pin set (fuel-parameter arc, pre-merge audit M1): the
 # generated tree's ambient fuel wrappers must equal the set pinned by the
-# 64 `∀ n, @f ⟨n⟩ = f_lemFuel n` examples of TotalityProofTest.lean Part 1,
+# `∀ n, @f ⟨n⟩ = f_lemFuel n` examples of TotalityProofTest.lean Part 1,
 # both directions (a new fuel'd function without a pin is RED; regenerate
 # with scripts/gen_fuel_parametricity.py --emit). Fail-closed (vacuity
 # guard inside the script). Its --selftest (6 plants, incl. the lem-repin-4e70bb5
@@ -572,18 +572,10 @@ if ! "$ANON_MEMBERS_SH" --selftest; then
     exit 1
 fi
 
-# compound-assignment refusal witnesses (upstream-uncertainty survey cluster B, tray 61,
-# contract D13, 2026-10-29): 18 compound assignments whose left operand contains a
-# side effect (the survey's post-increment, pointer post-increment, call-as-lvalue,
-# shifted/or'ed member, call-in-subscript, pre-decrement, post-incremented pointer
-# member and comma-in-subscript shapes; a pre-increment, a call two levels deep, a
-# comma in a member's subscript, a compound literal lvalue, an assignment in a cast's
-# operand, va_arg, a _Generic controlling expression, the ^= and >>= operators) are
-# refused by both engines with byte-identical texts pinned whole, location included;
-# 11 controls (no side effect inside the lvalue, a side effect in the right operand
-# only, a volatile object, a volatile subscript, a sizeof operand) agree with the
-# oracle; the bit-field rejection is unchanged. --selftest: the same five plants as
-# item G must all fail. Record lean_frontend/docs/2026-10-29_compound-assignment-refusal-record.md.
+# D13 (tray 61). Pin every location and diagnostic in both calling
+# conventions. Cover side effects on the left, observable address inputs,
+# competing calls and initializer stores. The five plants must fail.
+# Record in lean_frontend/docs/2026-12-22_compound-assignment-refusal-record.md.
 COMPOUND_ASSIGN_SH="$(dirname "$PURITY_SH")/check_compound_assignment_refusal.sh"
 if ! "$COMPOUND_ASSIGN_SH" --selftest; then
     echo "test_unit: compound-assignment refusal witnesses FAILED"

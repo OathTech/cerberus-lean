@@ -10,8 +10,8 @@ WORK=$(mktemp -d "$TMP_DIR/translation-fuel.XXXXXXXXXX")
 register_cleanup "$WORK"
 
 # Keep the fixtures small in the repository and make their depth explicit.
-# The ordinary main is identical in the first three files; neither dead function
-# is called. Each witness isolates one of the two ambient translation workers.
+# The unused functions never run. Check the translation boundary,
+# including the D13 pass that can now exhaust fuel before translation.
 python3 - "$WORK" <<'PY'
 from pathlib import Path
 import sys
@@ -27,10 +27,20 @@ depth = 192
 (out / 'constant-expression.c').write_text(
     'enum { X = ' + '1 + (' * depth + '0' + ')' * depth + ' };\n'
     'int main(void) { return X; }\n')
+
+# Keep the entire program the same size in both files. Only the call
+# target in an unused compound update changes. The longer chain
+# exhausts the D13 work list at low fuel before it can return false.
+helpers = 'int x;\nstatic int f000(void) { return 1; }\n'
+helpers += ''.join(f'static int f{i:03}(void) {{ return f{i-1:03}(); }}\n'
+                   for i in range(1, depth + 1))
+for case, target in [('short-chain', 1), ('long-chain', depth)]:
+    update = f'int unused(void) {{ return x += f{target:03}(); }}\n'
+    (out / f'{case}.c').write_text(helpers + update + main)
 PY
 
 failed=0
-for name in control expression statement; do
+for name in control expression statement short-chain long-chain; do
     "${CAPPED_TEST[@]}" timeout 30 "$CERBERUS_BIN" --runtime="$CERB_INSTALL_PREFIX" \
         --cabs-json "$WORK/$name.c" > "$WORK/$name.json"
     for fuel in 128 100000; do
@@ -39,7 +49,7 @@ for name in control expression statement; do
             --batch --first --runtime="$CERB_INSTALL_PREFIX" --fuel "$fuel" \
             "$WORK/$name.json" > "$WORK/$name.$fuel.out" 2> "$WORK/$name.$fuel.err" || rc=$?
         capture=$(cat "$WORK/$name.$fuel.out" "$WORK/$name.$fuel.err")
-        if [[ "$name" != control && "$fuel" == 128 ]]; then
+        if [[ "$fuel" == 128 && "$name" != control && "$name" != short-chain ]]; then
             classification=$(classify_fuel_outcome "$rc" "$capture")
             if [[ "$rc" != 134 || "$classification" != FUEL:panic ]] \
                 || ! grep -qE "$FUEL_ELAB_PANIC_LINE_RE" "$WORK/$name.$fuel.err" \
@@ -103,4 +113,4 @@ if [[ "$failed" != 0 ]]; then
     echo 'translation-fuel: FAIL (see rejected witnesses above)' >&2
     exit 1
 fi
-echo 'translation-fuel: PASS (two dead-code witnesses, constant-expression refusal in batch and pp-core, five successful controls)'
+echo 'translation-fuel: PASS (three dead-code witnesses, constant-expression refusal in batch and pp-core, eight successful controls)'

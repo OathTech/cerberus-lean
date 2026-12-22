@@ -166,7 +166,7 @@ Where this fork stops with a declared refusal instead of upstream's answer, the 
 | Refusal (report; contract row) | Programs |
 |---|---|
 | anonymous struct/union members (60; D12) | `tests/parity-probes/uncertainty/A-anonymous-members/*.c`, and programs written inline in `scripts/check_anonymous_members_refusal.sh` |
-| compound assignment with a side effect in the left operand (61; D13) | `tests/parity-probes/uncertainty/B-compound-assignment/*.c`, and inline in `scripts/check_compound_assignment_refusal.sh` |
+| compound assignment with side effects on the left, observable address inputs or possible interference (61, D13) | `tests/parity-probes/uncertainty/B-compound-assignment/*.c` and `scripts/check_compound_assignment_refusal.sh` including `tests/gcc-torture/breakdown/success/pr58943.c` and the staged `tests/csmith/small_mix/csmith_4.c` |
 | union initializers designating a non-first member (59; D11) | inline in `scripts/check_union_init_refusals.sh` |
 | `memcpy` on overlapping objects, `aligned_alloc` with an invalid alignment (56, 57; D10) | inline in `scripts/check_item_g_refusals.sh` |
 | PNVI-mode crashes (refusals R-PNVI-05, -06, -07; `r06` is report 53's reproducer) | `tests/pnvi_refusals/*.c` (3 programs) |

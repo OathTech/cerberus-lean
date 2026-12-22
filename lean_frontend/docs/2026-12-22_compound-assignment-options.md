@@ -228,7 +228,13 @@ The further indirect-store exemption can only remove flags. I
 rechecked both affected inputs under that variant. A source scan
 cannot predict how often a customer workload will hit the rule.
 
-## If adopted
+## Follow-up
+
+The [D13 implementation record](2026-12-22_compound-assignment-refusal-record.md)
+gives the measured effects of the selected rule. The estimates above
+describe the original experiment.
+
+## Proposed validation
 
 Make the refusal in shared Lem with a source location and a reason.
 Follow D13's immediate error path so the constant-expression evaluator

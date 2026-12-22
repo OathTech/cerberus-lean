@@ -140,6 +140,7 @@ let evalIntegerConstantExpressionAux
           (Translation_aux.ctype_of a_e, Just conv_ty)
     end in
     let oTy = force_core_object_type_of_ctype ty in
+    TranslateEff.elab_bind (check_compound_constant a_e) (fun () ->
     TranslateEff.elab_bind (translate_expression Nothing true ECTX_other
       ((Nothing: maybe Symbol.sym), (Nothing: maybe Symbol.sym)) stdlib
       (translate_tag_definitions sigm.A.tag_definitions: C.core_tag_definitions) a_e) (fun core_e ->
@@ -166,7 +167,7 @@ let evalIntegerConstantExpressionAux
               , obj_wrp.TranslateEff.sym_pe (* TODO: check with P *) ) ]
         end
       end
-    end))) in
+    end)))) in
   
   (* typechecks the expression *)
   match ErrorMonad.runErrorMonad (toAilTau d_expr) with

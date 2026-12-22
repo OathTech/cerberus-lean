@@ -38,6 +38,11 @@
 #   736690a65 alignof line + the one-call Lean mirror, [USER 2026-10-30]); 3 rows inserted (by key, after
 #   zd-ta-alignas-huge-union-alignof) for the new pins zd-ta-alignas-{struct-union-twice,union-redecl,union-twice}.c at
 #   their measured statuses. Record: lean_frontend/docs/2026-10-29_merge-base-bump-stage1-record.md §6c.
+# 2026-12-22, tray 61. D13 refuses smx_csmith_4.c (previously AGREE).
+# A possible indirect write can interrupt a compound update. The existing
+# runner counts the abort as SKIP_LEAN_CRASH. A1 pins both engines' full
+# diagnostics at the staged 75:18. Only this B7 row changes.
+# See lean_frontend/docs/2026-12-22_compound-assignment-refusal-record.md.
 csmith/sa_csmith_001.c AGREE O2_AGREE
 csmith/sa_csmith_002.c SKIP_LEAN_CRASH -
 csmith/sa_csmith_003.c SKIP_LEAN_CRASH -
@@ -1703,7 +1708,7 @@ csmith/sia_csmith_999.c AGREE -
 csmith/smx_csmith_1.c AGREE -
 csmith/smx_csmith_2.c AGREE -
 csmith/smx_csmith_3.c AGREE -
-csmith/smx_csmith_4.c AGREE -
+csmith/smx_csmith_4.c SKIP_LEAN_CRASH -
 csmith/smx_csmith_5.c AGREE -
 csmith/smx_csmith_6.c SKIP_LEAN_FAIL -
 csmith/smx_csmith_7.c AGREE -

@@ -63,9 +63,11 @@ with its original array index or field. Always choosing source order
 would lose one permitted result.
 
 The last control also involves [compound assignment](61-compound-assignment-duplicates-left-operand.md).
-The preceding read-only subscript and the two postfix increments
-reproduce the initializer problem independently. The fork has no
-special handling for it.
+The [D13 extension](../2026-12-22_compound-assignment-refusal-record.md)
+now refuses this case in both fork engines because a store in another
+initializer may change the subscript. The read-only subscript and
+two postfix increments still reproduce the initializer problem
+independently. The general ordering rule remains open.
 
 Found and reproduced with OpenAI Codex while checking the scope of
 the earlier compound assignment report. No external submission recorded.

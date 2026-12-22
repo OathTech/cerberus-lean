@@ -624,57 +624,25 @@ Nothing else.
   anonymous member; CERB_REJECT → the refusal). Witnesses:
   `scripts/check_anonymous_members_refusal.sh` (row 1), every witness pinning its
   whole text. A deliberate fork ≠ pristine difference (below).
-- *Compound assignment whose left operand contains a side effect, the
-  upstream-uncertainty survey's cluster B* (contract D13, 2026-10-29; [USER
-  2026-10-20] ruled in the survey (`docs/2026-10-20_upstream-uncertainty-survey-record.md`
-  §2.2/§3) that it is refused in the shared Lem and the one-binding elaboration
-  filed upstream, tray 61; [USER 2026-10-29] dispatched the slice; `docs/2026-10-29_compound-assignment-refusal-record.md`):
-  REFUSED in BOTH engines — a refusal, not an implementation. Upstream's
-  `AilEcompoundAssign` arm (`frontend/model/translation.lem`; pristine b9aeedcb4
-  :2505-2531) rewrites `E1 op= E2` to `E1 = E1 op E2` and elaborates `E1` twice,
-  under its own `TODO: this elaboration is wrong because it duplicates any
-  side-effect in E1` (:2506): a call in the lvalue runs twice (`a[g()] += 4` 24,
-  gcc 14) and `a[i++] += 5`, `*p++ += 7`, `a[--i] += 6`, `(p++)->v += 5`, a comma
-  in the subscript are reported as `UB035_unsequenced_race` (false: C17 6.5.16#3,
-  6.5.16.2#3) — 9 silent-wrong probes, both engines and pristine agreeing. Now the
-  arm `error`s when a syntactic walk over `e1` finds a postfix `++`/`--`, an
-  assignment, a compound assignment (the prefix forms), a comma, a call (pure or
-  not), an assert, a `va_*` builtin, a statement expression or a compound literal
-  anywhere inside it: oracle `Cerb_debug.error` (`internal error: <text>` +
-  uncaught `Failure`, exit 125), Lean `failwithI` (abort, exit 134), one text by
-  generation with the location prefix (`<file>:<line>:<col>:: `, the cursor on the
-  operator): `Translation.translate_expression: refused - compound assignment
-  whose left operand contains a side effect (…) - the fork refuses rather than
-  decides (survey cluster B, tray 61, 2026-10-29)`. The stop is a pure `error`
-  and not the neighbouring GNU `?:` arm's `E.record_error_at`: measured, the
-  constant-expression mini-run (`mini_pipeline.lem:157`, plain `runStateM`)
-  discards a recorded error and executes the placeholder (the `?:` arm in an
-  enum, a `case` label, a `_Static_assert` or an array size dies with an
-  unrelated text on both engines; a `case (a[i++] += 1):` label reaches that run
-  point and now gets the attributed refusal). Declared approximations: every
-  call counts and a `_Generic`'s controlling expression and every association,
-  selected or not, are walked (over; review P3-1); a
-  VOLATILE read inside the lvalue's address computation is NOT counted (under,
-  against 5.1.2.3#2 — on the Core the volatile object itself is loaded once by
-  the rvalue copy, only a volatile subscript twice; `volatile` has no semantics
-  in the model). A call on the right can change the address between
-  evaluations. A call in a sibling expression can also interrupt an
-  update at a fixed address. Both engines and pristine agree on extra results,
-  even false UB ([tray 61](docs/upstream-tray/61-compound-assignment-duplicates-left-operand.md#when-the-right-operand-changes-the-address)).
-  Controls that agree with the oracle include a side effect in the
-  right operand only, plain `=`/`++` on a post-incremented subscript, `*p += 1`,
-  `s.v |= 4`, `a[f] <<= 2`, a volatile object or subscript, a `sizeof` operand
-  (the desugarer types it away); the bit-field case stays the `feature not yet
-  supported: bit-fields` rejection. Measured 2026-10-29 on the new oracle through
-  elaboration over every corpus the lanes walk (5591 files under `tests/`,
-  `lean_frontend/corpus` and the CN corpus; 1669 csmith; the libxml2 and pKVM TUs
-  with their lanes' arguments; the libc restaged): NO baselined row moves; one
-  ci-sweep scoreboard row (no baseline) changes class at its next deliberate
-  re-record, `gcc-torture/breakdown/success/990222-1.c` (`(*--ptr += 1)`;
-  `UB_MATCH UB:UB035_unsequenced_race` → the refusal). Witnesses:
-  `scripts/check_compound_assignment_refusal.sh` (row 1), every witness pinning
-  its whole text, location included. A deliberate fork ≠ pristine difference
-  (below).
+- *Compound assignments and prefix updates* (contract D13, [tray 61](docs/upstream-tray/61-compound-assignment-duplicates-left-operand.md)).
+  The [original guard](docs/2026-10-29_compound-assignment-refusal-record.md)
+  checks the left operand for side effects before translating it twice.
+  The [December extension](docs/2026-12-22_compound-assignment-refusal-record.md)
+  checks the enclosing typed expression before that duplication.
+  It can refuse even a fixed destination when a call may change it
+  between load and store. It follows internal callees, checks other
+  unsequenced operands, arguments and initializer peers, and flags
+  volatile and atomic reads used to locate the destination.
+  The constant-expression evaluator invokes the same check without
+  assuming any callee is safe. Earlier C constraints still apply.
+  The existing pure `error` mechanism stops both engines immediately.
+  The text includes the operator location. OCaml prints `internal error:`
+  and an uncaught `Failure` (125). Lean emits a panic and aborts
+  (134 with `LEAN_ABORT_ON_PANIC=1`). The CLI stop decoder still sees
+  a legacy diagnostic. Row 1 checks the exact text. Both engines can
+  agree on a wrong result before a guard, as the original and new
+  [examples](docs/upstream-tray/61-compound-assignment-duplicates-left-operand.md)
+  demonstrate.
 - *The macro integer types' conversion rank, tray 20* (contract D14, 2026-11-04; [USER
   2026-11-04] approved the fork fix; record `docs/2026-11-04_macro-type-ranks-record.md`):
   the SHARED rank functions normalise their operands through the implementation's
@@ -1230,21 +1198,18 @@ by a cited re-record.
   engines. Tier B row 10 checks the pristine comparison. Remove the six
   rows when upstream and the fork agree on this rule.
   [Review and reproduction](docs/2026-12-21_compound-shifts-record.md).
-- **Fork refusal — compound assignment with a side-effecting left operand, survey cluster B
-  (0 register rows; 0 corpus rows retired; added 2026-10-29; contract D13; record `docs/2026-10-29_compound-assignment-refusal-record.md`):**
-  the fork REFUSES what pristine ANSWERS WRONGLY (§3(c) above): `translation.lem`'s
-  `AilEcompoundAssign` arm `error`s when its left operand contains a side effect where
-  upstream elaborates the operand twice. Row 10's walked corpora contain no such program
-  (the slice measurement, record §3: 5591 files through elaboration, 1669 csmith, the
-  libxml2/pKVM TUs; the only program outside the survey's own probe directory is the
-  ci-sweep scoreboard row `gcc-torture/breakdown/success/990222-1.c`, Tier C, no baseline),
-  so the register has no row. The `[source-content]` pin for `frontend/model/translation.lem`
-  and the `[expected-semantic]` pin for the generated `translation.ml` moved
-  (`scripts/fork_drift_manifest.txt`, header note "fix/compound-assignment-refusal"); the
-  fork-vs-upstream delta of that file grew by the walker `compound_assign_lhs_has_side_effect`,
-  the text helper `compound_assign_refusal` and the arm. Upstream disposition: draft 61 stays
-  Draft — it reports the duplication and proposes the one-binding elaboration; the refusal is
-  the fork's contract [AGENT].
+- **D13, [compound-assignment refusal](docs/2026-12-22_compound-assignment-refusal-record.md).**
+  The shared `translation.lem` and `mini_pipeline.lem` preflight
+  a potentially interfering call, an observable address read or a
+  competing initializer store. The original syntactic check remains.
+  The [drift manifest](../scripts/fork_drift_manifest.txt) pins the two
+  sources and both OCaml diff hashes. Tier B row 10 has no new
+  registered difference. Row 7 loses the agreement on
+  `csmith/smx_csmith_4.c`. The existing runner classifies a Lean
+  abort as `SKIP_LEAN_CRASH`. Row 1 requires the specific D13
+  diagnostic at the staged operator. The same guard stops the false
+  aborts on `tests/gcc-torture/breakdown/success/pr58943.c`.
+  Historical scores stay at the revisions they measured.
 - **Fork-ahead fix — the macro integer types' conversion rank, tray 20 (2 register rows;
   0 corpus rows retired; added 2026-11-04; contract D14; record `docs/2026-11-04_macro-type-ranks-record.md`):**
   the fork ANSWERS RIGHT what pristine answers wrongly (§3(c) above). Row 10 holds two
@@ -1838,7 +1803,7 @@ theorem over the shipped pipeline `@drive ⟨fuel⟩` at the ambient
 | `check_item_g_refusals.sh --selftest` | the two item-G memory-model TODOs are refused, never answered: 6 overlapping `memcpy` programs (tray 56's witness, the retired coverage control mem4-020's backward shape, an object onto itself, inside a malloc'd object, and two device-memory overlaps) and 3 invalid-alignment allocations (`aligned_alloc(3, 9)`, `(6, 12)`, `(1000, 2000)`) are refused by the oracle (uncaught `Failure`, exit 125) and by Lean (abort, exit 134, one REFUSAL envelope of boundary `memory` decoded with the shared codec, since 2026-10-26) with byte-identical texts; 9 controls agree with the oracle (adjacent device ranges, adjacent halves, two objects, length 0, realloc's copy, an out-of-bounds non-overlapping copy that is UB on both, `aligned_alloc(16, 32)`, one allocation at each alignment the lanes use — 1, 2, 4, 8, 16 — and the unchanged size-clause UB) and the zero-alignment crash is unchanged on both (contract D10, 2026-10-20; §3(c)); plants: a pre-fix answering pair, a Lean-only answering stub, a refuse-everything pair, a message-without-abort stub and an altered-text stub must all fail it |
 | `check_union_init_refusals.sh --selftest` | a braced union initializer designating a member other than the first is refused, never answered: 14 programs (the tray-59 witness `{ .c = {1,2,3,4} }`, static and automatic designated elements, a designated struct member, mixed positional/designated lists, a nested union, an array of unions, a string literal, a scalar second member, the retired coverage control union3-003's shape `{ .c = 'A' }`, a compound literal, a union inside a struct) are refused by the oracle (uncaught `Failure`, exit 125) and by Lean (abort, exit 134) with byte-identical texts; 11 controls agree with the oracle (positional and first-member designated forms incl. `{ 9, .a = 2 }`, a first member that is an array or a partially designated struct, `{ 0 }` read as Unspecified, a union inside a struct positional or first-designated, member assignment; the anonymous-union-in-struct control was retired 2026-10-26 — that class is refused by D12) and the struct-from-struct-variable rejection is unchanged on both (contract D11, 2026-10-20; §3(c)); plants: a pre-fix answering pair, a Lean-only answering stub, a refuse-everything pair, a message-without-abort stub and an altered-text stub must all fail it |
 | `check_anonymous_members_refusal.sh --selftest` | an anonymous struct/union member is refused at its declaration, never spliced: 29 programs (the survey's brace-elision, anonymous-first, array, sizeof/offsetof/aliasing/copy, anonymous-struct-in-union, padding and false-UB shapes; the designated, anonymous-struct-sizeof, retired coverage control struct-008, retired union-initializer control and parity-probe shapes that answered right by name lookup alone; nested members, a typedef'd tagless specifier, block scope, a compound literal in the initializer position, `_Alignas`, an unused type, sizeof only) are refused by the oracle (uncaught `Failure`, exit 125) and by Lean (abort, exit 134), each witness pinning its WHOLE text including the member's kind word (`w_s_*` struct, `w_u_*` union) and the two texts compared byte for byte; 10 controls with NAMED members agree with the oracle (a named union elided/braced/sizeof/aliased, a named single-member union, a named struct inside a struct, a union with named members only, a plain union, a tagless type with a declarator, a tagless file-scope object); 3 gap controls (a tagged struct with no declarator, a typedef'd tagged specifier, `int;`) stay the 6.7.2.1#2 constraint violation on both (contract D12, 2026-10-26; §3(c)); plants: a pre-fix answering pair (`Specified(12)`, the retired control's value), a Lean-only answering stub, a refuse-everything pair (its text's kind word read from the file name), a message-without-abort stub and an altered-text stub must all fail it, each with its derived count (58/42/13/32/29) |
-| `check_compound_assignment_refusal.sh --selftest` | a compound assignment whose left operand contains a side effect is refused, never elaborated twice: 18 programs (the survey's post-increment, pointer post-increment, call-as-lvalue, shifted and or'ed member, call-in-subscript, pre-decrement, post-incremented pointer member and comma-in-subscript shapes; a pre-increment, a call two levels deep, a comma in a member's subscript, a compound literal lvalue, an assignment in a cast's operand, `va_arg`, a `_Generic` controlling expression, the `^=` and `>>=` operators — every `op=` at least once) are refused by the oracle (uncaught `Failure`, exit 125) and by Lean (abort, exit 134), each witness pinning its WHOLE text including the `<file>:<line>:<col>:: ` location prefix and the two texts compared byte for byte; 11 controls agree with the oracle (a plain subscript, a side effect in the right operand only, plain `=` and `++` on a post-incremented subscript, `*p += 1`, `s.v |= 4`, `a[f] <<= 2`, a side effect only in e2, a volatile object, a volatile subscript — not counted —, a `sizeof` operand); the bit-field gap control stays the `feature not yet supported: bit-fields` rejection on both (contract D13, 2026-10-29; §3(c)); plants: a pre-fix answering pair (`Specified(24)`, cb-02's doubled-call value), a Lean-only answering stub, a refuse-everything pair (its text's location looked up from the file name), a message-without-abort stub and an altered-text stub must all fail it, each with its derived count (36/30/12/19/18) |
+| `check_compound_assignment_refusal.sh --selftest` | D13 under both calling conventions. The 51 refusals include all 18 original left-side cases, an overlapping case that retains the original reason, and 32 cases for possible interference or observable address reads. Require the exact operator location, text and exits from both engines. Check 27 defined controls, three UB035 results and the unchanged bit-field rejection. The five plants answer on both sides, answer only in Lean, refuse everything, suppress the abort or alter the diagnostic. |
 | `check_stdio_exit.sh --selftest` | program termination with the C library linked (contract D15, 2026-11-06): 46 programs under `tests/stdio_exit/` in libc mode — the flush at exit (puts/fputs/fwrite/putchar twice and in a loop, an unterminated last write, fflush mid-way, setvbuf full/line/none, `exit()` and the `}` of `main`), the ordered stream (fputs then printf/fprintf/vprintf, `(printf)(...)`, a call through `&printf`, every FILE writer before a printf, printf's return value, stderr, `write(2)`), the atexit handlers (on return, in a callee, three in reverse, a handler that writes, a handler that calls `exit` = the shipped library's text, `exit` from a nested call) and the `exit()` control — each pinned to ONE line both engines must print byte for byte: 34 gcc 13's line (`gcc.txt`), 6 the fork's declared line with gcc's beside it (the status beyond 0..255; `_Exit`/`quick_exit`/`abort` after buffered output, 7.22.4.5#2), the D2 `fopen` gap control (the oracle's line + the Lean refusal), five `--nolibc` controls under the symbol-number projection (the two tray reproducers on upstream's path; the review's three programs that define `exit` themselves: the library's shape routed and, returning, the loud kill; two other shapes not routed); the total (46) and the class counts (34/6/1/5) pinned, so a dropped row fails; a pin that is neither gcc's line nor declared FAILs; `pristine.txt` the negative control (33 moved). Plants: a pristine-replaying pair (13), a Lean-only pristine stub (7), a fixed-line Lean stub (8), an exit-code-forcing oracle wrapper (15), a tampered expectation (3), each at its derived count; the stubs delegate every non-`--exec` invocation (libc_prep.sh's included) to the real oracle. ≈ 70 s for the run, ≈ 110 s with the self-test (measured standalone, 2026-11-06). | row 1 |
 | `check_half_mirrors.sh --selftest` | the three oracle half-mirrors closed on the OCaml side (contract D18, 2026-11-07; upstream-tray reports 10, 11, 13): 41 programs under `tests/half_mirrors/` — the tray-11 reproducers and every byte 0..255 through `snprintf`'s `%c` and `%s` stores (libc mode), the tray-13 reproducer and its size/pointer-shape neighbours as UB programs pinned to the fork's memop line on both engines, the tray-10 reproducers and the escape controls under `--nolibc`, one declared fork line, five gap controls that still crash both engines identically (tray 63, tray 62) — each pinned to one line both engines print byte for byte (gcc 13's line, or the fork's declared line with gcc's beside it in `gcc.txt`); pristine `c3ff8c53f`'s lines the negative control (18 moved); the totals pinned; plants: a pristine-replaying pair, a Lean-only pristine stub, a fixed-line Lean stub, an exit-code-forcing oracle wrapper and a tampered expectation, each at its derived count | rc 0 |
 | `check_macro_type_ranks.sh --selftest` | the macro integer types other than `wchar_t` and `wint_t` carry their implementation rank, never narrowed to `unsigned int` against the `int` family, and `wchar_t`/`wint_t` behave exactly as upstream's (a program whose only macro-typed operands are those two prints pristine's line): the row-1 CORE is 114 of the 126 programs under `tests/macro_type_ranks/`, `--full` (Tier B row 16) all of them; the counts below are `--full`'s, the core's are 98 gcc-pinned and 13 KEPT. 104 are pinned to gcc 13's batch line and BOTH engines must print it byte for byte with equal exit codes (one dense matrix per macro type and value variant, and two macro-versus-macro matrices — the six header-reachable macro types that carry their rank pairwise, both orders, a big and a small operand per type, positive and negative, `intptr_t` against the signed macro types only — `size_t`, `ptrdiff_t`, `intptr_t`, `uintptr_t`, `intmax_t`, `uintmax_t`, an enum with and one without a negative enumerator — against every standard type and both enums in both operand orders through every operator, the conditional operator and every `op=`; the promotion probes; the direct `__cerbty_*` families; the limit macros of the shipped headers other than `WCHAR_*`/`WINT_*` and the direct `__cerbvar_*` limit spellings, compared with 0, promoted, converted and against `int`/`unsigned`/`long`/`unsigned long`; tray 20's reproducer; the consumer's three programs; the true-bug audit's Set A probes; the siblings measured before the fix; the cluster K controls); `pristine.txt` carries pristine c3ff8c53f's lines (51 of these rows and the typing-residual row differ from them, the script's own count). 19 KEPT rows (`kept.txt`, gcc's line beside each) are pinned to PRISTINE's line — the script requires each pin to equal `pristine.txt`'s line — and both engines must print it with the exit code its verdict implies: the reproducer `WCHAR_MAX > 0` and its `wint_t` sibling, the `WCHAR_*`/`WINT_*` limit macros (compared with 0, promoted, converted, against the four partner types and against every other limit macro), `wchar_t` objects against every standard partner, the enums, the other macro types and themselves, three `Undefined` rows (one of them upstream's false verdict of tray 62) and the five `wchar_t` programs of the 2026-11-04 set; `d14.txt` carries the fork's lines of 2026-11-04 to 2026-11-14 for them (all 19 differ). Two rows are pinned to the fork's line as declared residuals (the NON-STD `Signed Intptr_t` typing arm's false UB036; the `size_t`/`intptr_t`-against-`long long` typing codes) and one gap control pins the negative-`wchar_t`-store crash on both engines (tray 62); the total and the class counts are pinned in the script (contract D14, 2026-11-04, corrected 2026-11-14; §3(c)); the six `limits_*` programs and six of the generated KEPT matrices run under `--full` only (pre-merge review F5, the gate-cruft rule), and the fourteen generated programs are the output of the committed `tests/macro_type_ranks/generate.py` (`--check` regenerates them byte for byte from this tree's oracle, an un-forked Cerberus and gcc); plants: a pristine-replaying pair, a Lean-only pristine stub, a fixed-line Lean stub, an exit-code-forcing oracle wrapper (the Cabs export delegated) on the 13-program plant subset (18/9/13/19), a tampered expectation on its row (2), a D14-replaying pair over every KEPT row of the mode (26 in the core, 38 under `--full`) and a KEPT row tampered to gcc's line (1) must all fail it, each with its derived count |
@@ -1922,21 +1887,28 @@ no `.lem` term, Core text, or JSON input can denote the atom). The
 (`f_lemFuel_zero … : f_lemFuel 0 … = <sentinel> := rfl`; the nine
 ND-typed ones are gate-probed).
 
-**The (A)/(B)/(C) classification (counts as of the translation-fuel slice,
-2026-10-18) — the consumer's truth condition, gate-checked by
+**The (A)/(B)/(C) classification (counts at the D13 extension,
+2026-12-22) — the consumer's truth condition, gate-checked by
 `scripts/check_fuel_forms.sh` from the kernel environment
 (`lean_frontend/test/Unit/FuelFormsTool.lean`; records
 `docs/2026-09-04_fuel-parameter-C2-record.md`,
 `docs/2026-09-05_fuel-parameter-C3-record.md`,
 `docs/2026-09-05_fuel-parameter-C4-record.md`):** every fuel'd worker
-(87: 73 generated + 14 hand-written) is
+(91 workers in the compiled environment) is
 
 | form | count | meaning | for the consumer |
 |---|---|---|---|
 | (A) MEASURED | 67 (13 under a hypothesis) | `def f xs := f_lemFuel (<data measure>) xs`; theorem `f_measure_sufficient : [H →] measure ≤ n → f_lemFuel n xs = f xs`, cone ⊆ the standard three (57 generated + 10 `CerbMem` seams by hand: `typeofMval`/`unqualifyAndUnatomic`/`memValueToBytes` unconditional, and — C4 — the layout oracle `sizeofCtype`/`alignofCtype`/`memberAlign`/`offsetsofMembers`/`offsetsof` and `reconstructValue` — since PNVI arc S2 (2026-10-07) also the full reconstruction `reconstructValueAbst` it projects, with its own obligation and register row — under `CerbTagsWf.Acyclic ambient` (`AcyclicPair ambient tagDefs` for `offsetsof`): a rank on tag-environment entries descends along every by-VALUE reference — a theorem hypothesis, not an established frontend invariant, `scripts/fuel_hypotheses.txt`; measures `CerbTagsWf.envBound` & co. = structural size + the environment's weight; plus `showNonNegativeWithBasis_aux` under `2 ≤ b` (lem `assuming`, the first generated hypothesis-carrying row); and — the fuel-pending close-out, 2026-09-08 — the three always-on-path sentinels `hack` (`lemSize pexpr1` under `CerbCoreShape.IsValuePexpr pexpr1`), `to_pure` (`lemSize g` under `CerbCoreShape.IsPureExpr g`) and `to_pures` (`List.length l + 1` under `CerbCoreShape.AllPureExprs l`): the arena is `Epure` of a `PEval` value after `prepare_exit` (driver.lem:1309-1316), the only exit of `driver2`, so each needs ONE hop at `finalize`/`driver_globals`; `CerbCoreShape.lean` is the shape vocabulary, `Driver_lemMeasureProofs.lean` / `Core_aux_lemMeasureProofs.lean` the proofs; and — the parser-progress-measure slice, 2026-09-15 — the two parser workers `many_run`/`many1_run` (`2 * List.length cs + 2` / `+ 1` under `CerbParserProgress.Consumes p`: every result of `parse p cs` leaves a strictly shorter rest; `many`/`many1` were restated as input-indexed recursion so the input IS a parameter — the same parsers on every input, kernel-related to the old workers in `test/Unit/ManyRestatementTest.lean`; the hypothesis is a THEOREM at every printf call site, `CerbParserProgress.callSites_consume`; proofs `Monadic_parsing_lemMeasureProofs.lean`). The six point-free `function` tails joined at C3 — lem d4ba548 hoists the scrutinee into the head as `lemTail`; the two mutual blocks share one counter, so each member's measure bounds the whole block) | fuel-FREE: no `[LemFuel]` in statements (four keep the binder for an ambient callee: `memValueFromValue`, `step_eval_pexpr`, `easy_update_mem_value_aux`, `memcmp_load_aux`; `CerbMem.memValueToBytes` lost its binder at C4 with the layout oracle it read) |
 | (B) ABSORBING ("kill at zero") | 13 | `f_lemFuel_zero` states `f_lemFuel 0 xs…` — the worker itself, at literal 0, on the lemma's own binders (P0 gate check) — and its RHS is the monad's absorbing element at the fuel atom: the ND kill (`nd_bind`, `liftND`, `liftAction`, `driver2`, `drive_nonmemory_steps_aux2`, `print_eval_conv_aux`, `load_character_array_aux`), `Result (Error fuelExhaustedLoc fuelExhaustedMsg)` in the undefined monad (`full_eval_pexpr`, `eval_pexpr_aux2`, `eval_pexpr_aux_broken`), the runners' `Killed` | at fuel 0 the result IS the kill; that exhaustion at a deeper fuel propagates through every successor case ("never continues as a value") is NOT proved by this gate — it is lem-lean TODO row 13 (fuel monotonicity), pending |
-| (C) OUTSIDE EXEC DEPENDENCY CLOSURE | 7 ambient | not in the kernel constant closure of `drive`/`initial_driver_state`/the runners/`CerbCall.driveCall` (mutual blocks closed): the DEFACTO memory model's `mkUnspec`/`simplify_integer_value_base` (not the wired model), `zeros_aux`, `translate_expression`, `translate_stmt` (front end), `list_unfoldr_aux`, one `CerbMem` reference form (`memValueToBytes_append_lemFuel`; the reconstruct reference form was retired to `test/Unit/ReconstructLegacyTest.lean` in PNVI arc S2) | absent from this dependency closure; no general API unreachability claim |
+| (C) OUTSIDE EXEC DEPENDENCY CLOSURE | 11 ambient | not in the kernel constant closure of `drive`/`initial_driver_state`/the runners/`CerbCall.driveCall` (mutual blocks closed): the DEFACTO memory model's `mkUnspec`/`simplify_integer_value_base` (not the wired model), `zeros_aux`, `translate_expression`, `translate_stmt` (front end), `list_unfoldr_aux`, one `CerbMem` reference form (`memValueToBytes_append_lemFuel`; the reconstruct reference form was retired to `test/Unit/ReconstructLegacyTest.lean` in PNVI arc S2) | absent from this dependency closure; no general API unreachability claim |
 | PENDING | 0 | reachable AND ambient, each a reviewed row of `scripts/fuel_forms_pending.txt` with its reason — the register is EMPTY (header-only; the gate accepts an empty register and any new reachable ambient worker is RED). History: the 6 point-free tails left the register at C3, the 6 `CerbMem` layout rows and `showNonNegativeWithBasis_aux` at C4, `hack`/`to_pure`/`to_pures` at the 2026-09-08 close-out, and the `ctype_aux` compatibility trio `are_compatible_aux`/`are_compatible_params_aux0`/`are_compatible_params0` on 2026-09-10 — not by a hypothesis but by the shared-model change that makes the block total (a path-local assumed-compatible list of tag pairs, C11 §6.2.7#1's device; `docs/2026-09-10_are-compatible-assumed-set-record.md`, upstream-tray draft 37), measured WITHOUT a hypothesis (`CerbCtypeMeasure`), and `many`/`many1` on 2026-09-15 — by the input-indexed restatement (`many_run`/`many1_run` on the input; `docs/2026-09-11_parser-progress-measure-record.md`, upstream-tray draft 43), measured under `CerbParserProgress.Consumes p`; exhaustion = the opaque panicking sentinel | (none left; statements about a future pending worker would need a depth hypothesis, C2 record §9) |
+
+[D13](docs/2026-12-22_compound-assignment-refusal-record.md) accounts
+for four of those 11 frontend workers. The original syntactic
+`compound_assign_lhs_has_side_effect` and the new `compound_expression`,
+`compound_statement` and `compound_conflict` use their caller's fuel and
+stop directly on exhaustion. Their generated zero equations describe
+the refusal. They make no claim that any given fuel suffices.
 
 The Ail-to-Core translation extension (2026-10-18) adds four MEASURED
 workers (`translate_constant`, `collect_cases_`, `erase_loop_control_aux`,
@@ -1951,11 +1923,16 @@ refusal has no data-level error channel and requires no `runStateM_errors`
 boundary. This is not an absorbing-monad claim. The shell classifier
 recognizes the exact `failwithIImpl` PANIC envelope
 as FUEL:panic (exit 134), a fatal outcome. `scripts/test_translation_fuel.sh`, run
-by row 1, pins two dead-code failures, constant-expression failures under
-both `--batch` and `--pp-core`, and five successful controls;
+by row 1, pins three dead-code failures, constant-expression failures under
+both `--batch` and `--pp-core`, and eight successful controls. The D13
+prepass can reach zero before the original translation. An additional
+pair of otherwise identical programs distinguishes a long call chain
+from a short one at the same fuel.
 `Unit.TranslationFuelTest` pins wrapper equations and the raw zero-worker
-direct refusal equations. The closure above is the gate's drive closure;
-both workers are reachable from the driver's frontend entry points.
+direct refusal equations for the two translators and all four D13
+workers. The fuel classification uses the execution closure rooted at
+the driver loop. The frontend entry points reach the translators and
+the compound-assignment check.
 See the [record](docs/2026-10-18_translation-fuel-record.md)
 and [consumer note](docs/2026-10-18_consumer-note-cerberus-caesium-translation-fuel.md).
 Whole-frontend totality and correctness of lowering are not established.

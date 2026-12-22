@@ -2,7 +2,7 @@ open import Pervasives Utils Loc String_extra Num
 
 declare {lean} extra_import `CerbCtypeInstances`
 
-import State Undefined Translation_effect Loc List_extra
+import State Undefined Translation_effect Loc List_extra Map_extra
 open import Translation_aux
 import AilSyntax AilSyntaxAux Ctype AilTypesAux
 import Ctype GenTypes
@@ -1392,9 +1392,8 @@ type expr_ctx =
    call runs twice, a wrong value; the ++/--/comma forms get a false UB035). This syntactic walk
    over e1 decides the refusal. It over-approximates: every call counts (pure or not, the second
    copy calls it again) and the operands of sizeof and _Generic are walked though C does not
-   evaluate them. It does NOT count a read of a volatile object inside the lvalue's address
-   computation (an under-approximation against C17 5.1.2.3#2). Even a nonvolatile index
-   can change between the two reads when a right-hand call writes it (tray 61).
+   evaluate them. The typed prepass below covers volatile and atomic address
+   reads and the competing calls this local test cannot see (tray 61).
    Exhaustive on purpose: a new Ail constructor must be classed here, never defaulted
    to "pure". The refusal below is a pure `error`, not E.record_error_at: the constant-expression
    mini-run (mini_pipeline.lem:181) runs the elaboration with plain runElabM and would discard
@@ -1492,6 +1491,344 @@ let compound_assign_refusal loc =
   ^ "upstream elaborates E1 op= E2 as E1 = E1 op E2 with E1 elaborated twice, under its own 'TODO: this elaboration is wrong because it duplicates any side-effect in E1' (translation.lem b9aeedcb4 :2506), "
   ^ "so the lvalue's side effect runs twice (a call in the lvalue is called twice, a wrong value) or a false UB035_unsequenced_race is reported (the ++/--/comma forms) "
   ^ "- the fork refuses rather than decides (survey cluster B, tray 61, 2026-10-29)"
+
+(* FORK D13, tray 61. The syntactic guard above cannot see a call changing
+   a subscript between its two evaluations, or interrupting the load and
+   store even at a fixed address (C17 6.5.16.2#3). Check the original
+   typed Ail, before translation duplicates the operand and loses its
+   context. A missing symbol denotes an indirect object or callee. *)
+
+type compound_site = <|
+  update_loc: Loc.t;
+  destination: maybe Symbol.sym;
+  address_inputs: list (maybe Symbol.sym);
+  competing_calls: list (maybe Symbol.sym);
+  address_risk: maybe string;
+|>
+
+type compound_summary = <|
+  direct_object: maybe Symbol.sym;
+  loads: list (maybe Symbol.sym);
+  observable_load: bool;
+  volatile_decay: bool;
+  stores: list (maybe Symbol.sym);
+  calls: list (maybe Symbol.sym);
+  automatic_objects: list Symbol.sym;
+  exposed_objects: list (maybe Symbol.sym);
+  compound_updates: list compound_site;
+|>
+
+let compound_empty = <|
+  direct_object= Nothing; loads= []; observable_load= false; volatile_decay= false;
+  stores= []; calls= []; automatic_objects= []; exposed_objects= []; compound_updates= []
+|>
+
+(* Within a subtree retain calls for comparison with outer expressions.
+   At a boundary between operands, only the OTHER subtree's calls can
+   interrupt a contained update. In particular, f(++x) finishes ++x before
+   f's body runs. Initializer peers can also change a duplicated address
+   without calling a function (6.7.9#23, tray 107). *)
+type compound_order = CA_ordered | CA_unordered | CA_initializer
+
+let compound_peers order peers sites =
+  let changes = match order with
+    | CA_initializer -> not (List.null peers.stores)
+    | _ -> false
+  end in
+  if List.null peers.calls && not changes then sites else
+  List.map (fun site ->
+    <| site with
+       competing_calls= peers.calls ++ site.competing_calls;
+       address_risk=
+         if changes && not (List.null site.address_inputs) && Maybe.isNothing site.address_risk then
+           Just "another initializer may change an input to its address"
+         else site.address_risk |>
+  ) sites
+
+let compound_join order left right =
+  let sites = match order with
+    | CA_ordered -> left.compound_updates ++ right.compound_updates
+    | _ -> compound_peers order right left.compound_updates ++ compound_peers order left right.compound_updates
+  end in
+  <| direct_object= Nothing;
+     loads= left.loads ++ right.loads;
+     observable_load= left.observable_load || right.observable_load;
+     volatile_decay= left.volatile_decay || right.volatile_decay;
+     stores= left.stores ++ right.stores;
+     calls= left.calls ++ right.calls;
+     automatic_objects= left.automatic_objects ++ right.automatic_objects;
+     exposed_objects= left.exposed_objects ++ right.exposed_objects;
+     compound_updates= sites |>
+
+(* Add a new subtree at the front so long blocks and initializer lists
+   do not repeatedly copy all the effects collected so far. *)
+let compound_list order scan xs =
+  List.foldl (fun rest x -> compound_join order (scan x) rest) compound_empty (List.reverse xs)
+
+let compound_block binds body =
+  let autos = List.mapMaybe (function
+    | (sym, ((_, A.Automatic, _), _, _, _)) -> Just sym
+    | _ -> Nothing
+  end) binds in
+  <| body with automatic_objects= autos ++ body.automatic_objects |>
+
+let compound_store obj body =
+  <| body with direct_object= Nothing; stores= obj :: body.stores |>
+
+(* A string literal has static storage. Its address cannot expose a
+   local, even when the literal decays in an argument to an unknown call. *)
+let compound_expose e body =
+  match e with
+    | A.AnnotatedExpression _ _ _ (A.AilEstr _) -> body
+    | _ -> <| body with direct_object= Nothing; exposed_objects= body.direct_object :: body.exposed_objects |>
+  end
+
+let compound_observable e =
+  match GenTypes.genTypeCategoryOf e with
+    | GenTypes.GenLValueType qs (Ctype.Ctype _ ty) _ ->
+        qs.Ctype.volatile || (match ty with Ctype.Atomic _ -> true | _ -> false end)
+    | GenTypes.GenRValueType _ -> false
+  end
+
+(* A direct subscript consumes its array decay at the indirection.
+   Scan both operands even for nested arrays and members. Keep the
+   base for stores and for &a[i]. A decay elsewhere exposes the array. *)
+let compound_subscript = function
+  | A.AnnotatedExpression _ _ _ (A.AilEbinary
+      (A.AnnotatedExpression _ _ _ (A.AilEarray_decay base)) (A.Arithmetic A.Add) idx) ->
+      Just (base, idx)
+  | A.AnnotatedExpression _ _ _ (A.AilEbinary idx (A.Arithmetic A.Add)
+      (A.AnnotatedExpression _ _ _ (A.AilEarray_decay base))) ->
+      Just (base, idx)
+  | _ -> Nothing
+end
+
+let compound_optional scan = function
+  | Nothing -> compound_empty
+  | Just e -> scan e
+end
+
+(* Exhaustive over expressions and statements. Only evaluated children
+   contribute. Keep a direct object's symbol through field selection,
+   and forget it on loads, casts and indirections through a pointer. *)
+val compound_expression: A.expression GenTypes.genTypeCategory -> compound_summary
+val compound_statement: A.statement GenTypes.genTypeCategory -> compound_summary
+let rec compound_expression (A.AnnotatedExpression _ _ loc node) =
+  let scan = compound_expression in
+  let value e = let body = scan e in <| body with direct_object= Nothing |> in
+  (* perform_decays uses array_coercion, which drops the array's
+     qualifiers. Retain possible volatility through decay and pointer
+     arithmetic until a load. Merely locating v[i] in v[i] += 1 does
+     not load the volatile element. *)
+  let decay e =
+    let body = scan e in
+    <| body with volatile_decay= compound_observable e || body.volatile_decay |> in
+  let optional = compound_optional scan in
+  let assignment e1 e2 =
+    let l = scan e1 in
+    let r = scan e2 in
+    (l, r, compound_store l.direct_object (compound_join CA_unordered l r)) in
+  let post e = let body = scan e in compound_store body.direct_object body in
+  match node with
+    | A.AilEcompoundAssign lhs _ rhs ->
+        let (l, r, body) = assignment lhs rhs in
+        (* Preserve the original D13 diagnosis. Translation checks this
+           left operand before elaborating either child. *)
+        if compound_assign_lhs_has_side_effect lhs then <| body with compound_updates= [] |> else
+        let site = <|
+          update_loc= loc; destination= l.direct_object; address_inputs= l.loads;
+          competing_calls= r.calls;
+          address_risk= if l.observable_load then Just "its address may use a volatile or atomic read" else Nothing
+        |> in
+        <| body with compound_updates= site :: body.compound_updates |>
+    | A.AilEassign lhs rhs -> let (_, _, body) = assignment lhs rhs in body
+    | A.AilEunary A.PostfixIncr e -> post e
+    | A.AilEunary A.PostfixDecr e -> post e
+    | A.AilEunary A.Address (A.AnnotatedExpression _ _ _ (A.AilEunary A.Indirection e)) ->
+        (* &*e evaluates e (6.5.3.2#3). In &p[i], scan p+i, including
+           any decay of a local array. The index's address never escapes. *)
+        value e
+    | A.AilEunary A.Address e -> compound_expose e (scan e)
+    | A.AilEunary A.Indirection e ->
+        match compound_subscript e with
+          | Just (base, idx) ->
+              let a = decay base in
+              let body = compound_join CA_unordered a (scan idx) in
+              <| body with direct_object= a.direct_object; volatile_decay= a.volatile_decay |>
+          | Nothing -> value e
+        end
+    | A.AilEunary A.Plus e -> value e
+    | A.AilEunary A.Minus e -> value e
+    | A.AilEunary A.Bnot e -> value e
+    | A.AilEbinary e1 bop e2 ->
+        let order = match bop with
+          | A.Comma -> CA_ordered
+          | A.And -> CA_ordered
+          | A.Or -> CA_ordered
+          | _ -> CA_unordered
+        end in
+        compound_join order (scan e1) (scan e2)
+    | A.AilEcond e1 opt e3 ->
+        compound_join CA_ordered (scan e1) (compound_join CA_ordered (optional opt) (scan e3))
+    | A.AilEcall f args ->
+        let fn = scan f in
+        let body = compound_join CA_unordered fn (compound_list CA_unordered scan args) in
+        <| body with calls= fn.direct_object :: body.calls |>
+    | A.AilEident sym -> <| compound_empty with direct_object= Just sym |>
+    | A.AilErvalue e ->
+        let body = scan e in
+        <| body with direct_object= Nothing; loads= body.direct_object :: body.loads;
+           observable_load= compound_observable e || body.volatile_decay || body.observable_load;
+           volatile_decay= false |>
+    | A.AilEarray_decay e -> compound_expose e (decay e)
+    | A.AilEfunction_decay e -> scan e
+    | A.AilEmemberof e _ -> scan e
+    | A.AilEmemberofptr e _ -> value e
+    | A.AilEcast _ _ e -> value e
+    | A.AilEannot _ e -> scan e
+    | A.AilEatomic e -> scan e
+    | A.AilEgeneric _ (Just idx) gas ->
+        match List.index gas idx with
+          | Just (A.AilGAtype _ _ e) -> scan e
+          | Just (A.AilGAdefault e) -> scan e
+          | Nothing -> illTypedAil loc "AilEgeneric"
+        end
+    | A.AilEgeneric _ Nothing _ -> illTypedAil loc "AilEgeneric"
+    | A.AilEarray _ _ es -> compound_list CA_initializer optional es
+    | A.AilEstruct _ fields -> compound_list CA_initializer (fun (_, e) -> optional e) fields
+    | A.AilEunion _ _ opt -> optional opt
+    | A.AilEcompound _ _ e -> compound_store Nothing (scan e)
+    | A.AilEgcc_statement bs ss ->
+        compound_store Nothing (compound_block bs (compound_list CA_ordered compound_statement ss))
+    | A.AilEva_copy a b -> compound_store Nothing (compound_join CA_unordered (scan a) (scan b))
+    | A.AilEva_start e _ -> compound_store Nothing (scan e)
+    | A.AilEva_arg e _ -> compound_store Nothing (scan e)
+    | A.AilEva_end e -> compound_store Nothing (scan e)
+    | A.AilEassert e -> value e
+    | A.AilEbmc_assume e -> value e
+    | A.AilEprint_type e -> scan e
+    | A.AilEsizeof_expr _ -> compound_empty
+    | A.AilEsizeof _ _ -> compound_empty
+    | A.AilEalignof _ _ -> compound_empty
+    | A.AilEoffsetof _ _ -> compound_empty
+    | A.AilEbuiltin _ -> compound_empty
+    | A.AilEstr _ -> compound_empty
+    | A.AilEconst _ -> compound_empty
+    | A.AilElabel_addressGNU _ -> compound_empty
+    | A.AilEreg_load _ -> compound_store Nothing compound_empty
+    | A.AilEinvalid _ _ -> compound_store Nothing compound_empty
+  end
+
+and compound_statement stmt =
+  let scan = compound_statement in
+  let expr = compound_expression in
+  let join = compound_join CA_ordered in
+  match stmt.A.node with
+    | A.AilSexpr e -> expr e
+    | A.AilSreturn e -> expr e
+    | A.AilSblock bs ss -> compound_block bs (compound_list CA_ordered scan ss)
+    | A.AilSif e s1 s2 -> join (expr e) (join (scan s1) (scan s2))
+    | A.AilSwhile e s _ -> join (expr e) (scan s)
+    | A.AilSdo s e _ -> join (scan s) (expr e)
+    | A.AilSswitch e s -> join (expr e) (scan s)
+    | A.AilScase _ s -> scan s
+    | A.AilScase_rangeGNU _ _ s -> scan s
+    | A.AilSdefault s -> scan s
+    | A.AilSlabel _ s _ -> scan s
+    | A.AilSmarker _ s -> scan s
+    | A.AilSdeclaration ds ->
+        compound_list CA_ordered (fun (_, e) -> compound_optional expr e) ds
+    | A.AilSpar ss -> compound_list CA_ordered scan ss
+    | A.AilSreg_store _ e -> compound_store Nothing (expr e)
+    | A.AilSskip -> compound_empty
+    | A.AilSbreak -> compound_empty
+    | A.AilScontinue -> compound_empty
+    | A.AilSreturnVoid -> compound_empty
+    | A.AilSgoto _ -> compound_empty
+  end
+
+(* Only unexposed automatic objects are private to the current call.
+   Keep external linkage, indirect accesses and unresolved effects
+   conservative. A function may take a local address after an update
+   syntactically, so make this decision over the whole function. *)
+let compound_scope params body =
+  let locals = Set.fromList (params ++ body.automatic_objects) in
+  let exposed = Set.fromList (List.mapMaybe (fun x -> x) body.exposed_objects) in
+  let unknown = List.any Maybe.isNothing body.exposed_objects in
+  let visible = function
+    | Nothing -> true
+    | Just sym -> unknown || not (Set.member sym locals) || Set.member sym exposed
+  end in
+  ( (List.filter visible body.stores, body.calls)
+  , List.map (fun site ->
+      (site, List.filter visible (site.destination :: site.address_inputs))
+    ) body.compound_updates )
+
+type compound_effects = map Symbol.sym (list (maybe Symbol.sym) * list (maybe Symbol.sym))
+
+(* Work list of potentially competing calls for one update. Follow each
+   internal definition at most once, even in a recursive component. *)
+val compound_conflict: compound_effects -> list (maybe Symbol.sym) ->
+  set Symbol.sym -> list (maybe Symbol.sym) -> bool
+let rec compound_conflict effects watched seen = function
+  | [] -> false
+  | Nothing :: _ -> true
+  | Just fn :: rest ->
+      if Set.member fn seen then compound_conflict effects watched seen rest else
+      match Map.lookup fn effects with
+        | Nothing -> true
+        | Just (writes, callees) ->
+            let conflicts = function
+              | Nothing -> true
+              | Just sym -> List.any (function
+                  | Nothing -> true
+                  | Just obj -> Symbol.symbolEquality sym obj
+                end) watched
+            end in
+            if List.any conflicts writes then true else
+            compound_conflict effects watched (Set.insert fn seen) (callees ++ rest)
+      end
+end
+
+let check_compound_sites effects sites : E.elabM unit =
+  let unsafe_site (site, watched) =
+    Maybe.isJust site.address_risk ||
+      (not (List.null watched) && compound_conflict effects watched {} site.competing_calls) in
+  match List.find unsafe_site sites with
+    | Nothing -> E.return ()
+    | Just (site, _) ->
+        let reason = match site.address_risk with
+          | Just msg -> msg
+          | Nothing -> "a call may change its destination or an input to its address"
+        end in
+        error (Loc.stringFromLocation (Loc.with_cursor site.update_loc) ^ ": "
+          ^ "Translation.translate_expression: refused - compound assignment because " ^ reason
+          ^ " (upstream duplicates the left operand and can split the update, C17 6.5.16.2#3, tray 61)")
+  end
+
+let check_compound_program stdlib sigm =
+  let external_syms = Set.fromList (List.map (fun (_, (sym, _)) -> sym)
+    (Map_extra.toList sigm.A.extern_idmap)) in
+  (* translate_function_designator can redirect even a local definition
+     to a standard library function by name. Do not trust its C body. *)
+  let known sym = not (Set.member sym external_syms) &&
+    match sym with
+      | Symbol.Symbol _ _ (Symbol.SD_Id name) -> Maybe.isNothing (Map.lookup name stdlib.ailnames)
+      | _ -> false
+    end in
+  let summaries = List.map (fun (sym, (_, _, _, params, body)) ->
+    let (eff, sites) = compound_scope params (compound_statement body) in
+    ((sym, eff), sites)
+  ) sigm.A.function_definitions in
+  let effects = Map.fromList (List.filter (fun (sym, _) -> known sym) (List.map fst summaries)) in
+  let globals = List.map snd sigm.A.object_definitions ++ List.map fst sigm.A.static_assertions in
+  let (_, sites) = compound_scope [] (compound_list CA_ordered compound_expression globals) in
+  check_compound_sites effects (sites ++ List.concat (List.map snd summaries))
+
+(* The constant-expression mini-run has no typed function bodies. *)
+let check_compound_constant e =
+  let (_, sites) = compound_scope [] (compound_expression e) in
+  check_compound_sites Map.empty sites
 
 val translate_expression:
   maybe (
@@ -2619,7 +2956,8 @@ end
           (* TODO: this elaboration is wrong because it duplicates any side-effect in E1 *)
           (* TODO: and this is duplicating facts about the typing of Ail arithmetic binary operators *)
           (* FORK REFUSAL (survey cluster B, tray 61, 2026-10-29): a side effect inside e1 would
-             run twice below; see compound_assign_lhs_has_side_effect. *)
+             run twice below. The typed program and constant-expression
+             prepasses have already checked the surrounding context. *)
           if compound_assign_lhs_has_side_effect e1 then
             error (compound_assign_refusal loc)
           else
@@ -4458,6 +4796,7 @@ val translate_program:
            * map Symbol.sym (Loc.t * Annot.attributes * Ctype.ctype * list (maybe Symbol.sym * Ctype.ctype) * bool * bool) )
 
 let translate_program stdlib (startup_sym_opt, sigm) =
+  check_compound_program stdlib sigm >>
   E.read_config >>= fun conf ->
   let core_tagDefs = translate_tag_definitions sigm.A.tag_definitions in
   (* program-data parameters E-A (2026-09-20): the enums' compatible types
@@ -4831,3 +5170,6 @@ declare {lean} fuel val translate_stmt = `failwithI CerbFuel.fuelExhaustedMsg`
 (* The compound-assignment refusal's walker (survey cluster B, 2026-10-29): the same
    ABSORBING form as its caller translate_expression; no measure, no proof. *)
 declare {lean} fuel val compound_assign_lhs_has_side_effect = `failwithI CerbFuel.fuelExhaustedMsg`
+declare {lean} fuel val compound_expression = `failwithI CerbFuel.fuelExhaustedMsg`
+declare {lean} fuel val compound_statement = `failwithI CerbFuel.fuelExhaustedMsg`
+declare {lean} fuel val compound_conflict = `failwithI CerbFuel.fuelExhaustedMsg`
