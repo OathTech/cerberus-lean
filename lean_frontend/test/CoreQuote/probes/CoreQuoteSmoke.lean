@@ -2,7 +2,7 @@ import CerbQuote
 open CerbQuote
 namespace CoreQuoteSmoke
 
-def emptyFile : file core_run_annotation :=
+def emptyFile : file Unit :=
   ⟨none, .Normal_callconv, .empty, .empty, .empty, .empty, [], .empty,
    .empty, .empty, .empty, .empty⟩
 
@@ -13,7 +13,7 @@ def cmpO : sym → sym → LemOrdering :=
   @Lem_Basic_classes.ordCompare sym instEq0Sym_1 instOrd0Sym_1
 def expression (x : Float) : generic_pexpr Unit sym :=
   .Pexpr [.Amarker 81] () (.PEval (.Vobject (.OVfloating x)))
-def floatingFile (x : Float) : file core_run_annotation :=
+def floatingFile (x : Float) : file Unit :=
   { emptyFile with
     main := some symbol
     stdlib := .mk cmpS .Empty
@@ -65,16 +65,13 @@ def require (b : Bool) (label : String) : IO Unit :=
   match linkedProvenance ([] : List Provenance) emptyFile with
   | .error e => require (e.construct == "link") "wrong empty-link refusal"
   | .ok _ => throw (IO.userError "empty link provenance accepted")
-  let annotation : core_run_annotation :=
-    ⟨.Node (.Node .Empty (2, 3) .Empty 17) (5, 7) .Empty 29,
-     .Node .Empty 11 .Empty 31, .Node .Empty 13 .Empty 37⟩
   let mixed := {f with
     tagDefs := .mk symbol_compare .Empty
     impl0 := .mk implementation_constant_compare .Empty
     extern := rightMkEmpty.extern
     loop_attributes1 := .mk (@defaultCompare Nat instOrdNat) .Empty
     funs := .mk cmpO (.Node .Empty symbol
-      (.Proc .unknown none .BTy_unit [] (.Expr [] (.Eproc annotation (.Sym symbol) []))) .Empty 91)}
+      (.Proc .unknown none .BTy_unit [] (.Expr [] (.Eproc () (.Sym symbol) []))) .Empty 91)}
   let provenance := {translatedProvenance mixed with tagDefs := some .L}
   let source ← match moduleSource [] provenance mixed with
     | .ok src => pure src
@@ -85,7 +82,7 @@ def require (b : Bool) (label : String) : IO Unit :=
     "\n#eval do\n  match quotedCore.funs with\n" ++
     "  | .mk _ (.Node .Empty _ (.Proc .unknown none .BTy_unit [] (.Expr [] (.Eproc a _ []))) .Empty 91) =>\n" ++
     "    match a.sb_before, a.dd_before, a.asw_before with\n" ++
-    "    | .Node (.Node .Empty (2, 3) .Empty 17) (5, 7) .Empty 29, .Node .Empty 11 .Empty 31, .Node .Empty 13 .Empty 37 => pure ()\n" ++
+    "    | .mk _ .Empty, .mk _ .Empty, .mk _ .Empty => pure ()\n" ++
     "    | _, _, _ => throw (IO.userError \"set representation changed\")\n" ++
     "  | _ => throw (IO.userError \"procedure representation changed\")\n")
   IO.println "D1 smoke: six positive modules emitted; NaN, provenance refusals and link rules passed"

@@ -1,5 +1,9 @@
 # Compound shift typing in both elaborators
 
+> **2026-12-23 update.** The [combined candidate](2026-12-23_customer-candidate.md)
+> covers the subsequent Lem migration, atomic conversions and wider
+> initializer refusals. The results below describe the earlier revision.
+
 2026-12-21 trial · 2026-12-22 on `fix/customer-correctness` · [D22](../CONTRACT.md#5-decisions)
 · [consumer guidance](2026-12-21_consumer-note-compound-shifts.md)
 

@@ -139,11 +139,9 @@ def memberTypes : tag_definition → List ctype
 def refsOfDef (d : tag_definition) : List sym := (memberTypes d).flatMap refsOf
 
 /-- `Ranked lookS lookU R`: the entries returned by either lookup descend by
-    `R` along every by-value reference that resolves (by either lookup). Two
-    lookups because the layout oracle reads struct tags from the THREADED
-    map and union tags from the AMBIENT one (impl_mem.ml:173/:255 read the
-    global; the CerbMem section header "UPSTREAM ASYMMETRY"); with one map
-    for both this is the ordinary one-map rank. -/
+    `R` along every by-value reference that resolves (by either lookup). The general layout
+    workers retain separate lookups for struct and union tags. All current
+    concrete callers supply the same table, including during elaboration. -/
 def Ranked (lookS lookU : sym → Option Entry) (R : Entry → Nat) : Prop :=
   ∀ (t : sym) (v : Entry), (lookS t = some v ∨ lookU t = some v) →
     ∀ t' ∈ refsOfDef v.2, ∀ (v' : Entry), (lookS t' = some v' ∨ lookU t' = some v') → R v' < R v
@@ -159,10 +157,9 @@ def Acyclic (m : CerbTags.TagDefsMap) : Prop := ∃ R : Entry → Nat, Ranked (l
     `tagDefs`, union tags in `ambient`, ONE rank for both (a cycle crossing
     the two maps — a struct in `tagDefs` containing by value a union of
     `ambient` containing that struct — is excluded; `Acyclic ambient ∧
-    Acyclic tagDefs` alone would not exclude it). At elaboration time the
-    ambient map is empty (offsetof folds run before the global is populated;
-    CerbMem section header) and this is `Acyclic tagDefs`; at run time both
-    are the linked program's table and this is `Acyclic` of it (`Acyclic.pair`). -/
+    Acyclic tagDefs` alone would not exclude it). The concrete wrapper `offsetsofIn` uses the
+    explicit table for both lookups, so `Acyclic.pair` suffices even
+    when the ambient tag reader is empty. -/
 def AcyclicPair (ambient tagDefs : CerbTags.TagDefsMap) : Prop :=
   ∃ R : Entry → Nat, Ranked (lookup tagDefs) (lookup ambient) R
 

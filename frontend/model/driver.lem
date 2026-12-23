@@ -86,6 +86,13 @@ type driver_state = <|
   dr_step_counter: nat;
 |>
 
+(* This list is a history for clients inspecting the final driver state.
+   The Lean CLI discards that state. Leave both the nondeterminism tree
+   and the step labels alone. *)
+val record_trace_event : trace_event -> list trace_event -> list trace_event
+let record_trace_event event history = event :: history
+declare lean target_rep function record_trace_event = `CerbUtils.recordTraceEvent`
+
 let driver_state_eq dr_st1 dr_st2 =
      dr_st1.core_state = dr_st2.core_state
   && dr_st1.layout_state = dr_st2.layout_state
@@ -684,7 +691,7 @@ let action_request_sequential2 loc tid aid = function
       ND.update (fun dr_st ->
         <| dr_st with
           core_state= Core_run.update_thread_state tid (mk_th_st' aid ptrval) dr_st.core_state;
-          trace= ME_allocate_region tid pref align_ival size_ival ptrval :: dr_st.trace
+          trace= record_trace_event (ME_allocate_region tid pref align_ival size_ival ptrval) dr_st.trace
         |>
       )
   
@@ -694,7 +701,7 @@ let action_request_sequential2 loc tid aid = function
       ND.update (fun dr_st ->
         <| dr_st with
           core_state= Core_run.update_thread_state tid (mk_th_st' aid ptrval) dr_st.core_state;
-          trace= ME_allocate_object tid pref align_ival lvalue_ty init_opt ptrval :: dr_st.trace
+          trace= record_trace_event (ME_allocate_object tid pref align_ival lvalue_ty init_opt ptrval) dr_st.trace
         |>
       )
   
@@ -705,7 +712,7 @@ let action_request_sequential2 loc tid aid = function
       ND.update (fun dr_st ->
         <| dr_st with
           core_state= Core_run.update_thread_state tid (mk_th_st' aid fp mval) dr_st.core_state;
-          trace= ME_load loc pref lvalue_ty ptr_val mval :: dr_st.trace
+          trace= record_trace_event (ME_load loc pref lvalue_ty ptr_val mval) dr_st.trace
         |>
       )
   
@@ -718,7 +725,7 @@ let action_request_sequential2 loc tid aid = function
       ND.update (fun dr_st ->
         <| dr_st with
           core_state= Core_run.update_thread_state tid (mk_th_st' aid fp) dr_st.core_state;
-          trace= ME_store loc pref lvalue_ty is_locking ptr_val mem_val :: dr_st.trace
+          trace= record_trace_event (ME_store loc pref lvalue_ty is_locking ptr_val mem_val) dr_st.trace
         |>
       )
   
@@ -730,7 +737,7 @@ let action_request_sequential2 loc tid aid = function
       ND.update (fun dr_st ->
         <| dr_st with
           core_state= Core_run.update_thread_state tid (mk_th_st' aid fp mval mval') dr_st.core_state;
-          trace= ME_seq_rmw loc pref lvalue_ty ptr_val mval mval' :: dr_st.trace
+          trace= record_trace_event (ME_seq_rmw loc pref lvalue_ty ptr_val mval mval') dr_st.trace
         |>
       )
   
@@ -751,7 +758,7 @@ let action_request_sequential2 loc tid aid = function
       ND.update (fun dr_st ->
         <| dr_st with
           core_state= Core_run.update_thread_state tid (mk_th_st' aid) dr_st.core_state;
-          trace= ME_kill loc is_dynamic ptr_val :: dr_st.trace
+          trace= record_trace_event (ME_kill loc is_dynamic ptr_val) dr_st.trace
         |>
       )
 end
@@ -845,7 +852,7 @@ let perform_memop_request2 loc memop cvals tid mk_th_st =
         liftMem (Mem.eff_array_shift_ptrval loc ptrval ty n_ival) >>= fun res ->
         ND.update (fun dr_st ->
           <| dr_st with
-            trace= ME_eff_array_shift_ptrval ptrval ty n_ival res :: dr_st.trace
+            trace= record_trace_event (ME_eff_array_shift_ptrval ptrval ty n_ival res) dr_st.trace
           |>
         ) >>
         ND.return (mk_th_st (Core.Vobject (Core.OVpointer res)))
@@ -854,7 +861,7 @@ let perform_memop_request2 loc memop cvals tid mk_th_st =
         liftMem (Mem.eff_member_shift_ptrval loc ptrval tag_sym membr_ident) >>= fun res ->
         ND.update (fun dr_st ->
           <| dr_st with
-            trace= ME_eff_member_shift_ptrval tag_sym membr_ident ptrval res :: dr_st.trace
+            trace= record_trace_event (ME_eff_member_shift_ptrval tag_sym membr_ident ptrval res) dr_st.trace
           |>
         ) >>
         ND.return (mk_th_st (Core.Vobject (Core.OVpointer res)))
@@ -960,7 +967,7 @@ let advance_step tid step =
         match rsk with
           | Core_reduction.RSK_tau _ (Core_run.TSK_Return sym mval_opt) ->
               ND.update (fun dr_st ->
-                <| dr_st with trace= ME_function_return sym mval_opt :: dr_st.trace |>
+                <| dr_st with trace= record_trace_event (ME_function_return sym mval_opt) dr_st.trace |>
               )
           | _ ->
               ND.return ()
@@ -976,7 +983,7 @@ let advance_step tid step =
         match tsk with
           | Core_run.TSK_Return sym mval_opt ->
               ND.update (fun dr_st ->
-                <| dr_st with trace= ME_function_return sym mval_opt :: dr_st.trace |>
+                <| dr_st with trace= record_trace_event (ME_function_return sym mval_opt) dr_st.trace |>
               )
           | _ ->
               ND.return ()

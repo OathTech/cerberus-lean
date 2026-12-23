@@ -1,5 +1,9 @@
 # Customer backlog decisions still needed
 
+> **2026-12-23 update.** The [combined candidate](2026-12-23_customer-candidate.md)
+> covers the subsequent Lem migration, atomic conversions and wider
+> initializer refusals. The results below describe the earlier revision.
+
 2026-12-21 · branch `fix/customer-backlog` · [initial triage](2026-12-21_customer-issues-triage.md)
 · [implementation record](2026-12-21_customer-backlog-record.md)
 

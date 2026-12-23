@@ -141,6 +141,28 @@ arith3-003-unsigned-shl.c MATCH
 arith3-004-unsigned-shr.c MATCH
 arith3-005-bool-conv.c MATCH
 arith3-006-wrap-unsigned-char.c MATCH
+# Tray 106. Atomic value conversion, compound literals and memory orders.
+atomic-001-store-bool.c MATCH
+atomic-002-init-byte.c MATCH
+atomic-003-in-range.c MATCH
+atomic-004-static-byte.c MATCH
+atomic-005-literals.c MATCH
+atomic-006-arguments.c MATCH
+atomic-007-conflict.c UB_MATCH
+atomic-008-scalar.c MATCH
+atomic-009-float-range.c UB_MATCH
+atomic-010-store-order.c UB_MATCH
+atomic-011-load-order.c UB_MATCH
+atomic-012-dead-order.c MATCH
+atomic-013-aggregate.c MATCH
+atomic-014-assignment-result.c MATCH
+atomic-015-array-control.c MATCH
+atomic-016-generic.c MATCH
+atomic-017-param-bool.c MATCH
+atomic-018-param-narrow.c MATCH
+atomic-019-param-pointer.c MATCH
+atomic-020-return-range.c UB_MATCH
+atomic-021-conditional.c MATCH
 builtin-001-ffs.c MATCH
 builtin-002-ctz.c MATCH
 builtin-003-bswap16.c MATCH
@@ -291,6 +313,7 @@ io-002-printf-int.libc.c MATCH
 io-003-printf-string.libc.c MATCH
 io-004-puts.libc.unsupported.c CERB_SKIP
 io-005-printf-multi.libc.c MATCH
+layout-001-enum-offset.c MATCH
 libc-001-malloc-free.c MATCH
 libc-002-calloc.c CERB_SKIP
 libc-003-realloc.c MATCH

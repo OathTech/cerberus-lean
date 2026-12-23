@@ -19,7 +19,7 @@ theorem compound_statement_zero_boundary [LemFuel] (s : statement genTypeCategor
       failwithI CerbFuel.fuelExhaustedMsg := rfl
 
 theorem compound_conflict_zero_boundary (effects : compound_effects)
-    (watched : List (Option sym)) (seen : Pset sym) :
+    (watched : List (Option sym)) (seen : Fset sym) :
     (compound_conflict_lemFuel 0 effects watched seen : List (Option sym) → Bool) =
       failwithI CerbFuel.fuelExhaustedMsg := rfl
 

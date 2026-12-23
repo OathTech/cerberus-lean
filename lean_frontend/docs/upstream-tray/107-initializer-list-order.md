@@ -4,6 +4,25 @@
 race on a defined program. Reproduced on pristine `c3ff8c53f` and
 both fork engines at `98a9bf22e` with the default implementation.
 
+## Fork resolution on 2026-12-23
+
+[D24](../../CONTRACT.md) refuses the interfering lists in the reproducer
+and controls below. The shared typed-Ail check compares distinct
+initializer expressions. A potentially aliasing store, a call beside
+another access, or observable accesses on both sides can trigger it.
+A sibling that may access a compound update's destination can trigger
+the more specific D13 reason even when the address is fixed. The
+diagnostic uses the left expression at the boundary, looking through
+a synthetic atomic conversion. Some aggregate nodes have no source
+location of their own.
+
+The [focused controls](../../../scripts/check_compound_assignment_refusal.sh)
+include independent writes and ordinary arithmetic compound literals,
+as well as negative cases that preserve side effects within literals.
+The guard can refuse pure calls and disjoint indirect accesses. The
+scheduler change below remains a separate upstream question. The
+measurements below predate D24.
+
 ## Reproduce
 
 Save as `init.c` and run
@@ -65,9 +84,8 @@ would lose one permitted result.
 The last control also involves [compound assignment](61-compound-assignment-duplicates-left-operand.md).
 The [D13 extension](../2026-12-22_compound-assignment-refusal-record.md)
 now refuses this case in both fork engines because a store in another
-initializer may change the subscript. The read-only subscript and
-two postfix increments still reproduce the initializer problem
-independently. The general ordering rule remains open.
+initializer may change the subscript. On pristine upstream, the read-only subscript and
+two postfix increments reproduce the initializer problem independently. The general ordering rule remains open.
 
 Found and reproduced with OpenAI Codex while checking the scope of
 the earlier compound assignment report. No external submission recorded.

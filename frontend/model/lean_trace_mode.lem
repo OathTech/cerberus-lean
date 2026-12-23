@@ -1,0 +1,9 @@
+(* Execution policy for driver_state.trace only. OCaml always prepends.
+   This reader supplies the Lean replacement for Driver.record_trace_event. *)
+open import Pervasives
+import Driver
+
+val record_trace : unit -> bool
+declare lean target_rep function record_trace u = `CerbUtils.TraceMode.record`
+declare {lean} reader val record_trace = instance `CerbUtils.TraceMode.record`
+declare {lean} reader_consumer val Driver.record_trace_event = instance record_trace

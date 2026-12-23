@@ -63,8 +63,8 @@ example {b : Type} [i1 : CerberusImpl.ImplProfile] (n : Nat) : @full_eval_pexpr 
 example (n : Nat) : @mkUnspec ⟨n⟩ = @mkUnspec_lemFuel n := rfl
 example [i1 : CerberusImpl.ImplProfile] (n : Nat) : @simplify_integer_value_base ⟨n⟩ i1 = @simplify_integer_value_base_lemFuel i1 n := rfl
 example [i1 : CerberusImpl.ImplProfile] (n : Nat) : @print_eval_conv_aux ⟨n⟩ i1 = @print_eval_conv_aux_lemFuel ⟨n⟩ i1 n := rfl
-example [i1 : CerberusImpl.ImplProfile] [i2 : CerbGlobal.Switches] (n : Nat) : @drive_nonmemory_steps_aux2 ⟨n⟩ i1 i2 = @drive_nonmemory_steps_aux2_lemFuel ⟨n⟩ i1 i2 n := rfl
-example [i1 : CerberusImpl.ImplProfile] [i2 : CerbGlobal.Switches] (n : Nat) : @driver2 ⟨n⟩ i1 i2 = @driver2_lemFuel ⟨n⟩ i1 i2 n := rfl
+example [i1 : CerberusImpl.ImplProfile] [i2 : CerbUtils.TraceMode] [i3 : CerbGlobal.Switches] (n : Nat) : @drive_nonmemory_steps_aux2 ⟨n⟩ i1 i2 i3 = @drive_nonmemory_steps_aux2_lemFuel ⟨n⟩ i1 i2 i3 n := rfl
+example [i1 : CerberusImpl.ImplProfile] [i2 : CerbUtils.TraceMode] [i3 : CerbGlobal.Switches] (n : Nat) : @driver2 ⟨n⟩ i1 i2 i3 = @driver2_lemFuel ⟨n⟩ i1 i2 i3 n := rfl
 example [i1 : CerberusImpl.ImplProfile] [i2 : CerbGlobal.Switches] (n : Nat) : @load_character_array_aux ⟨n⟩ i1 i2 = @load_character_array_aux_lemFuel ⟨n⟩ i1 i2 n := rfl
 example {a b c d e f : Type} (n : Nat) : @nd_bind a b c d e f ⟨n⟩ = @nd_bind_lemFuel a b c d e f n := rfl
 example {a cs err1 err2 info1 info2 st1 st2 : Type} (n : Nat) : @liftND a cs err1 err2 info1 info2 st1 st2 ⟨n⟩ = @liftND_lemFuel a cs err1 err2 info1 info2 st1 st2 n := rfl

@@ -8,6 +8,21 @@ import LemLib
 
 namespace CerbUtils
 
+/-- Only the event history in `driver_state.trace`. Node labels, branch
+    choices, load/store receipts and driver results are independent. -/
+class TraceMode where
+  record : Bool
+
+/-- Library clients inspecting driver states get the OCaml history.
+    A local instance can opt out for a particular execution. -/
+instance (priority := low) libraryTrace : TraceMode := ⟨true⟩
+
+/-- The CLI consumes verdicts and optionally ND labels. It never uses this list. -/
+abbrev cliTrace : TraceMode := ⟨false⟩
+
+@[inline] def recordTraceEvent [TraceMode] {α : Type} (event : α) (history : List α) : List α :=
+  if TraceMode.record then event :: history else history
+
 /-- The linker inserts a unit into the accumulated visibility map. Both
     maps use the same natural-number order. Probe the accumulated map with
     its stored comparator. Never replace the union itself, whose shape can

@@ -67,6 +67,8 @@ TIMEOUT_SECS="${TIMEOUT_SECS:-60}"
 # 137 + capped's OOM-KILLED witness) is token KILL on that side and lane
 # status KILL — two KILL tokens never MATCH (classify below).
 
+fixture_only=false
+if observation_fixture_requested "$@"; then fixture_only=true; fi
 RECORD_BASELINE=false
 [[ "${1:-}" == "--record-baseline" ]] && RECORD_BASELINE=true
 
@@ -213,20 +215,26 @@ echo ""
 echo "immaculate test-first lane (arc-14 S0)"
 echo "======================================"
 
-echo "[nolibc]"
-for c in "$CORPUS"/nolibc/*.c; do
-    run_c_case "$(basename "$c" .c)" "$c" 0
-done
+if $fixture_only; then
+    # Exercise a normal verdict as well as the shared crash. The complete
+    # semantic suite compares its full baseline on the ordinary path.
+    run_c_case d3-s3-alignas-enum "$CORPUS/nolibc/d3-s3-alignas-enum.c" 0
+else
+    echo "[nolibc]"
+    for c in "$CORPUS"/nolibc/*.c; do
+        run_c_case "$(basename "$c" .c)" "$c" 0
+    done
 
-echo "[argv]"
-# --args differential rows (2026-09-01 S-basket item 7; probe set =
-# arc-15 S0 preliminaries probe (b), values hand-checked there). Each
-# row runs BOTH sides with --args "ab cd" — argv becomes
-# ["cmdname","ab","cd"], exercising prepare_main_args' argv object
-# initialization (generated/Driver.lean) through the CLI.
-for c in "$CORPUS"/argv/*.c; do
-    run_c_case "$(basename "$c" .c)-args" "$c" 0 "ab cd"
-done
+    echo "[argv]"
+    # --args differential rows (2026-09-01 S-basket item 7; probe set =
+    # arc-15 S0 preliminaries probe (b), values hand-checked there). Each
+    # row runs BOTH sides with --args "ab cd" — argv becomes
+    # ["cmdname","ab","cd"], exercising prepare_main_args' argv object
+    # initialization (generated/Driver.lean) through the CLI.
+    for c in "$CORPUS"/argv/*.c; do
+        run_c_case "$(basename "$c" .c)-args" "$c" 0 "ab cd"
+    done
+fi
 
 echo "[libc]"
 libc_jsons_out=$("$PROJECT_ROOT/scripts/libc_prep.sh" --jsons "$OUTPUT_DIR/libcjson") \
@@ -235,37 +243,45 @@ mapfile -t LIBC_JSONS <<< "$libc_jsons_out"
 [[ ${#LIBC_JSONS[@]} -eq 12 ]] || fail "expected 12 libc metadata jsons, got ${#LIBC_JSONS[@]}"
 LIBC_ARGS=(--libc "$PROJECT_ROOT/tests/libc/libc.core")
 for j in "${LIBC_JSONS[@]}"; do LIBC_ARGS+=(--libc-tu "$j"); done
-for c in "$CORPUS"/libc/*.c; do
-    run_c_case "$(basename "$c" .c)" "$c" 1
-done
+if $fixture_only; then
+    run_c_case g2-memcmp-uninit "$CORPUS/libc/g2-memcmp-uninit.c" 1
+    grep -E '^(d3-s3-alignas-enum|g2-memcmp-uninit) ' "$BASELINE" > "$OUTPUT_DIR/fixture.expected" ||
+        fail "cannot read fixture baseline"
+    BASELINE="$OUTPUT_DIR/fixture.expected"
+else
+    for c in "$CORPUS"/libc/*.c; do
+        run_c_case "$(basename "$c" .c)" "$c" 1
+    done
 
-echo "[in-lean probe]"
-# G6: CoreParser symbol-hash conflation. Run the probe under lake env lean
-# from lean_frontend (root package; the probe imports only root-package
-# modules, so lake env lean is correct here — no cross-package prefix).
-# scripts/capped enforces the memory cap.
-g6_out="$(cd "$PROJECT_ROOT/lean_frontend" && \
-    "$PROJECT_ROOT/scripts/capped" lake env lean --run \
-    "$CORPUS/g6-hash-collision.lean" 2>/dev/null | grep -v 'env:')"
-g6_status="$(sed -n 's/^G6_STATUS=//p' <<<"$g6_out")"
-[[ -n "$g6_status" ]] || fail "G6 probe produced no G6_STATUS line (output: $g6_out)"
-CUR["g6-hash-collision"]="$g6_status"
-printf "  %-14s %-20s\n" "$g6_status" "g6-hash-collision"
-echo "g6-hash-collision $g6_status" >> "$OUTPUT_DIR/baseline.new"
+    echo "[in-lean probe]"
+    # G6: CoreParser symbol-hash conflation. Run the probe under lake env lean
+    # from lean_frontend (root package; the probe imports only root-package
+    # modules, so lake env lean is correct here — no cross-package prefix).
+    # scripts/capped enforces the memory cap.
+    g6_out="$(cd "$PROJECT_ROOT/lean_frontend" && \
+        "$PROJECT_ROOT/scripts/capped" lake env lean --run \
+        "$CORPUS/g6-hash-collision.lean")" || fail "G6 probe failed"
+    g6_status="$(sed -n 's/^G6_STATUS=//p' <<<"$g6_out")"
+    [[ -n "$g6_status" ]] || fail "G6 probe produced no G6_STATUS line (output: $g6_out)"
+    CUR["g6-hash-collision"]="$g6_status"
+    printf "  %-14s %-20s\n" "$g6_status" "g6-hash-collision"
+    echo "g6-hash-collision $g6_status" >> "$OUTPUT_DIR/baseline.new"
 
-# Ill-typed-store kill (2026-09-01 S-basket item 5): CerbMem.storeM's
-# internal-invariant guard (impl_mem.ml:1673-1681 mirror) is
-# unreachable from typed C through either pipeline, so its pin is an
-# in-Lean probe (probe header has the reachability argument); expected
-# status KILL.
-it_out="$(cd "$PROJECT_ROOT/lean_frontend" && \
-    "$PROJECT_ROOT/scripts/capped" lake env lean --run \
-    "$CORPUS/illtyped-store.lean" --fuel "$CERB_TEST_FUEL" 2>/dev/null | grep -v 'env:')"
-it_status="$(sed -n 's/^ILLTYPED_STATUS=//p' <<<"$it_out")"
-[[ -n "$it_status" ]] || fail "illtyped-store probe produced no ILLTYPED_STATUS line (output: $it_out)"
-CUR["illtyped-store"]="$it_status"
-printf "  %-14s %-20s\n" "$it_status" "illtyped-store"
-echo "illtyped-store $it_status" >> "$OUTPUT_DIR/baseline.new"
+    # Ill-typed-store kill (2026-09-01 S-basket item 5): CerbMem.storeM's
+    # internal-invariant guard (impl_mem.ml:1673-1681 mirror) is
+    # unreachable from typed C through either pipeline, so its pin is an
+    # in-Lean probe (probe header has the reachability argument); expected
+    # status KILL.
+    it_out="$(cd "$PROJECT_ROOT/lean_frontend" && \
+        "$PROJECT_ROOT/scripts/capped" lake env lean --run \
+        "$CORPUS/illtyped-store.lean" --fuel "$CERB_TEST_FUEL")" ||
+        fail "illtyped-store probe failed"
+    it_status="$(sed -n 's/^ILLTYPED_STATUS=//p' <<<"$it_out")"
+    [[ -n "$it_status" ]] || fail "illtyped-store probe produced no ILLTYPED_STATUS line (output: $it_out)"
+    CUR["illtyped-store"]="$it_status"
+    printf "  %-14s %-20s\n" "$it_status" "illtyped-store"
+    echo "illtyped-store $it_status" >> "$OUTPUT_DIR/baseline.new"
+fi
 
 echo ""
 if $RECORD_BASELINE; then
@@ -410,7 +426,9 @@ for name in "${!BASE[@]}"; do
     [[ -z "${CUR[$name]:-}" ]] && { echo "MISSING: $name in baseline but not run" >&2; rc=1; }
 done
 
-if [[ $rc -eq 0 ]]; then
+if [[ $rc -eq 0 ]] && $fixture_only; then
+    echo "OK: both immaculate fixtures match the committed baseline"
+elif [[ $rc -eq 0 ]]; then
     echo "OK: lane matches the committed baseline (MATCH except the ISO-fix register pin R5 r5-hex-subnormal-double-rounding DIFF — VALIDATION.md 'ISO-fix register'; the R1/R2/R3 pins g5-decode-question, zd-e2-ptr-string-literals, g5-escape-roundtrip, zd-r2-highbyte, zd-r2-crash-digit9, s4b-memcmp-hugesize are MATCH since 2026-11-07 (retired, trays 10/11/13 fixed in the fork) and the R7 pins zd-ta-alignas-huge-{sizeof,union-alignof,desugar} MATCH since 2026-10-30 (retired) — and the in-Lean probes g6 TRIPWIRE / illtyped-store KILL)."
 else
     echo "" >&2

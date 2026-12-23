@@ -156,6 +156,11 @@ let translate_memory_order (A.AnnotatedExpression _ _ _ expr as a_expr) =
   (* NOTE: we only support constant directly matching a memory order  *)
   match expr with
     | A.AilEconst (A.ConstantInteger (A.IConstant n _ _)) ->
+        (* Fork, tray 106. Check the encoding before natFromInteger,
+           which would turn a negative enumerator into its magnitude. *)
+        if n < 0 || n > Builtins.encode_memory_order Cmm.Seq_cst then
+          error ("Translation.translate_memory_order: refused - unsupported memory order " ^ show n)
+        else
         match Builtins.decode_memory_order (natFromInteger n) with
           | Just mo -> mo
           | Nothing ->
@@ -673,10 +678,14 @@ val translate_postfix:
   A.expression GenTypes.genTypeCategory ->
   E.elabM (C.expr unit)
 let translate_postfix loc translate_expr stdlib result_ty op e =
+  (* Fork, tray 106. The ordinary SeqRMW below cannot express the
+     sequentially consistent atomic operation. Keep type checking
+     unevaluated operands, but refuse to elaborate this update. *)
+  if AilTypesAux.is_atomic (ctype_of e) then
+    error (Loc.stringFromLocation (Loc.with_cursor loc) ^ ": "
+      ^ "Translation.translate_postfix: refused - atomic postfix update requires an atomic read-modify-write (C17 6.5.2.4#2-3)")
+  else
   E.read_config >>= fun conf ->
-  (* TODO: use atomic RMW if the type is atomic *)
-  (* NOTE: if I read N2329 correctly, in C2X this will not be an RMW for the atomic case (but a do while
-           with compare_exchange_weak with seq_cst, seq_cst) *)
   let (std_para, core_op, int_op, ptr_shift_const) =
     match op with
       | A.PostfixIncr ->
@@ -688,7 +697,6 @@ let translate_postfix loc translate_expr stdlib result_ty op e =
     end in
   let std_sentence_n (n: nat) = "§6.5.2.4" ^ std_para ^ ", sentence " ^ show n in
   (* STD §6.5.2.4 *)
-  warn_atomic_elaboration (AilTypesAux.is_atomic (ctype_of e)) >>= fun () ->
   let ty  = AilTypesAux.rvalue_coercion (snd (from_lvalue_type e)) in
   let oTy = force_core_object_type_of_ctype ty    in
   let core_ty_e = Caux.mk_ail_ctype_pe ty in
@@ -835,6 +843,15 @@ let translate_assignment_conversion translate_expr stdlib ty1 e2 =
   end
 
 
+(* Fork, tray 106. A null value for an atomic pointer needs the
+   referenced type, as in an atomic initialiser. Leave the existing
+   ordinary call and return representation alone. *)
+val call_null_type: Ctype.ctype -> Ctype.ctype
+let call_null_type ty = match ty with
+  | Ctype.Ctype _ (Ctype.Atomic (Ctype.Ctype _ (Ctype.Pointer _ ref_ty))) -> ref_ty
+  | _ -> ty
+end
+
 val translate_function_call:
   Loc.t ->
   list Annot.annot ->
@@ -884,7 +901,9 @@ let translate_function_call loc annots is_used translate_expr stdlib e es =
   let arg_ptr_sym_pes = List.map Caux.mk_sym_pe arg_ptr_syms in
   (* elaborate each argument *)
   E.foldlM (fun (n, arg_sym_pats, core_arg_es, args_info) arg_e ->
-    begin if expect_param_is_Bool n && AilTypesAux.is_pointer (ctype_of arg_e) then
+    (* annotate_assignee wraps an argument to an atomic parameter in
+       AilEatomic. Its value may still be a pointer (tray 106). *)
+    begin if expect_param_is_Bool n && AilTypesAux.is_pointer (Ctype.unatomic (ctype_of arg_e)) then
       E.wrapped_fresh_symbol (C.BTy_loaded C.OTy_pointer) >>= fun conv_wrp ->
       E.wrapped_fresh_symbol (C.BTy_loaded C.OTy_integer) >>= fun arg_wrp  ->
       translate_expr arg_e                                >>= fun core_e   ->
@@ -908,9 +927,15 @@ let translate_function_call loc annots is_used translate_expr stdlib e es =
    * corresponding parameter using the assignment rules.
    * NOTE: a pointer argument passed to a _Bool parameter has already been converted during its
    * elaboration (and has Core type loaded integer), so we do NOT convert it again here. *)
-  let conv_arg_value expect_param_ty expect_param_ty_pe (arg_ty, arg_is_null, arg_sym_pe) =
+  (* Fork, tray 106. For a fixed parameter, convert the source value
+     to the corresponding value type. Keep the declared parameter type
+     for compatibility, allocation and the store in both conventions. *)
+  let conv_arg_value param_ty (source_ty, arg_is_null, arg_sym_pe) =
+    let expect_param_ty = Ctype.unatomic param_ty in
+    let expect_param_ty_pe = Caux.mk_ail_ctype_pe expect_param_ty in
+    let arg_ty = Ctype.unatomic source_ty in
     if
-      AilTypesAux.atomic_qualified_unqualified AilTypesAux.is_Bool expect_param_ty
+      AilTypesAux.is_Bool expect_param_ty
       && AilTypesAux.is_pointer arg_ty
     then
       arg_sym_pe
@@ -927,7 +952,7 @@ let translate_function_call loc annots is_used translate_expr stdlib e es =
       else
         arg_sym_pe
     else if AilTypesAux.is_pointer expect_param_ty && arg_is_null then
-      Caux.mk_specified_pe (Caux.mk_nullptr_pe expect_param_ty)
+      Caux.mk_specified_pe (Caux.mk_nullptr_pe (call_null_type param_ty))
     else
       arg_sym_pe in
   (* standard arguments *)
@@ -943,7 +968,7 @@ let translate_function_call loc annots is_used translate_expr stdlib e es =
           (Caux.mk_pure_e (Caux.mk_std_undef_pe loc "§6.5.2.2#9" Undefined.UB041_function_not_compatible))
           begin
             let conv_value =
-              conv_arg_value expect_param_ty expect_param_ty_pe (arg_ty, arg_is_null, arg_sym_pe) in
+              conv_arg_value expect_param_ty (arg_ty, arg_is_null, arg_sym_pe) in
             let mo =
               if AilTypesAux.is_atomic expect_param_ty then
                 (* STD §6.2.6.1#9 *)
@@ -976,7 +1001,7 @@ let translate_function_call loc annots is_used translate_expr stdlib e es =
             (Caux.mk_not_pe (Caux.mk_are_compatible expect_param_ty_pe param_ty_wrp.E.sym_pe))
             (Caux.mk_std_undef_pe loc "§6.5.2.2#9" Undefined.UB041_function_not_compatible)
             begin
-              conv_arg_value expect_param_ty expect_param_ty_pe (arg_ty, arg_is_null, arg_sym_pe)
+              conv_arg_value expect_param_ty (arg_ty, arg_is_null, arg_sym_pe)
             end
           )) :: cn_core_args )
     ) (0,[]) (List.zip expect_params args_info)
@@ -1169,7 +1194,7 @@ type atomic_explicit =
   | LinuxFence
   | LinuxRMW
 
-let translate_atomic_explicit loc translate_expr atomic_op args =
+let translate_atomic_explicit loc translate_expr stdlib atomic_op args =
   match (atomic_op, args) with
     | (AtomicStoreExplicit, [lobject_e; desired_e; order_e]) ->
         let mo = translate_memory_order order_e in
@@ -1179,12 +1204,15 @@ let translate_atomic_explicit loc translate_expr atomic_op args =
           | (*BISECT-IGNORE*) _ ->
               illTypedAil loc "AilEcall atomic_store_explicit"
         end in
-        let oTy = force_core_object_type_of_ctype (ctype_of desired_e) in
+        (* Fork, tray 106. The desired argument has the corresponding
+           non-atomic type (C17 7.17.7.1). Reuse assignment conversion,
+           preserving the two unsequenced arguments and the store order. *)
         E.wrapped_fresh_symbol (C.BTy_loaded C.OTy_pointer) >>= fun loaded_wrp     ->
         E.wrapped_fresh_symbol (C.BTy_object C.OTy_pointer) >>= fun object_wrp     ->
-        E.wrapped_fresh_symbol (C.BTy_loaded oTy)           >>= fun desired_wrp    ->
         translate_expr lobject_e                            >>= fun lobject_core_e ->
-        translate_expr desired_e                            >>= fun desired_core_e ->
+        translate_assignment_conversion translate_expr stdlib ref_ty desired_e
+          >>= fun (oTy, desired_core_e, convert) ->
+        E.wrapped_fresh_symbol (C.BTy_loaded oTy) >>= fun desired_wrp ->
         E.return begin
           Caux.mk_sseq_e (Caux.mk_tuple_pat [loaded_wrp.E.sym_pat; desired_wrp.E.sym_pat])
             begin
@@ -1193,7 +1221,14 @@ let translate_atomic_explicit loc translate_expr atomic_op args =
             begin
               Caux.mk_case_e loaded_wrp.E.sym_pe
                 [ ( Caux.mk_specified_pat object_wrp.E.sym_pat
-                  , Caux.pstore loc (Caux.mk_ail_ctype_pe ref_ty) object_wrp.E.sym_pe desired_wrp.E.sym_pe mo )
+                  , (* The order may have been an enumeration constant before
+                       typing. It is UB only if the operation executes. *)
+                    match mo with
+                      | Cmm.Acquire -> Caux.mk_pure_e (Caux.mk_undef_pe loc Undefined.UB205_atomic_store_memorder)
+                      | Cmm.Consume -> Caux.mk_pure_e (Caux.mk_undef_pe loc Undefined.UB205_atomic_store_memorder)
+                      | Cmm.Acq_rel -> Caux.mk_pure_e (Caux.mk_undef_pe loc Undefined.UB205_atomic_store_memorder)
+                      | _ -> Caux.pstore loc (Caux.mk_ail_ctype_pe ref_ty) object_wrp.E.sym_pe (convert desired_wrp.E.sym_pe) mo
+                    end )
                 ; ( Caux.mk_unspecified_pat (Caux.mk_empty_pat C.BTy_ctype)
                   , Caux.mk_pure_e (Caux.mk_undef_pe loc Undefined.UB_unspecified_lvalue) ) ]
             end
@@ -1214,7 +1249,11 @@ let translate_atomic_explicit loc translate_expr atomic_op args =
             begin
               Caux.mk_case_e loaded_wrp.E.sym_pe
                 [ ( Caux.mk_specified_pat object_wrp.E.sym_pat
-                  , Caux.pload loc (Caux.mk_ail_ctype_pe ref_ty) object_wrp.E.sym_pe mo )
+                  , match mo with
+                      | Cmm.Release -> Caux.mk_pure_e (Caux.mk_undef_pe loc Undefined.UB206_atomic_load_memorder)
+                      | Cmm.Acq_rel -> Caux.mk_pure_e (Caux.mk_undef_pe loc Undefined.UB206_atomic_load_memorder)
+                      | _ -> Caux.pload loc (Caux.mk_ail_ctype_pe ref_ty) object_wrp.E.sym_pe mo
+                    end )
                 ; ( Caux.mk_unspecified_pat (Caux.mk_empty_pat C.BTy_ctype)
                   , Caux.mk_pure_e (Caux.mk_undef_pe loc Undefined.UB_unspecified_lvalue) ) ]
             end
@@ -1509,18 +1548,20 @@ type compound_site = <|
 type compound_summary = <|
   direct_object: maybe Symbol.sym;
   loads: list (maybe Symbol.sym);
-  observable_load: bool;
+  observable_access: bool;
   volatile_decay: bool;
   stores: list (maybe Symbol.sym);
   calls: list (maybe Symbol.sym);
   automatic_objects: list Symbol.sym;
   exposed_objects: list (maybe Symbol.sym);
   compound_updates: list compound_site;
+  initializer_risk: maybe Loc.t;
 |>
 
 let compound_empty = <|
-  direct_object= Nothing; loads= []; observable_load= false; volatile_decay= false;
-  stores= []; calls= []; automatic_objects= []; exposed_objects= []; compound_updates= []
+  direct_object= Nothing; loads= []; observable_access= false; volatile_decay= false;
+  stores= []; calls= []; automatic_objects= []; exposed_objects= []; compound_updates= [];
+  initializer_risk= Nothing
 |>
 
 (* Within a subtree retain calls for comparison with outer expressions.
@@ -1528,22 +1569,51 @@ let compound_empty = <|
    interrupt a contained update. In particular, f(++x) finishes ++x before
    f's body runs. Initializer peers can also change a duplicated address
    without calling a function (6.7.9#23, tray 107). *)
-type compound_order = CA_ordered | CA_unordered | CA_initializer
+type compound_order = CA_ordered | CA_unordered | CA_initializer of Loc.t
+
+let compound_may_alias a b =
+  match (a, b) with
+    | (Just x, Just y) -> Symbol.symbolEquality x y
+    | _ -> true
+  end
 
 let compound_peers order peers sites =
-  let changes = match order with
-    | CA_initializer -> not (List.null peers.stores)
+  let in_initializer = match order with
+    | CA_initializer _ -> true
     | _ -> false
   end in
-  if List.null peers.calls && not changes then sites else
+  if List.null peers.calls && not in_initializer then sites else
   List.map (fun site ->
+    (* Even with a fixed address, an initializer accessing the same
+       destination could cause a false UB035. Other operands really
+       can be unsequenced, so restrict this test to initializer peers. *)
+    let touches = List.any (compound_may_alias site.destination) in
     <| site with
        competing_calls= peers.calls ++ site.competing_calls;
        address_risk=
-         if changes && not (List.null site.address_inputs) && Maybe.isNothing site.address_risk then
+         if not in_initializer || Maybe.isJust site.address_risk then site.address_risk
+         else if not (List.null peers.stores) && not (List.null site.address_inputs) then
            Just "another initializer may change an input to its address"
-         else site.address_risk |>
+         else if touches peers.stores || touches peers.loads then
+           Just "another initializer may access its destination"
+         else Nothing |>
   ) sites
+
+(* Fork, tray 107. Core's unseq can interleave the expressions in
+   an initializer list, or report a race between them. C17 6.7.9#23
+   requires each to finish before the next starts. Compare only
+   distinct initializer subtrees. An indirect access may alias any
+   object, and a call may read as well as write. In particular, two
+   calls in one initializer must not straddle another initializer. *)
+let initializer_interference left right =
+  let accesses s = not (List.null s.loads && List.null s.stores && List.null s.calls) in
+  let affects a b =
+    accesses b &&
+    (not (List.null a.calls) ||
+     List.any (fun write ->
+       List.any (compound_may_alias write) b.loads || List.any (compound_may_alias write) b.stores
+     ) a.stores) in
+  (left.observable_access && right.observable_access) || affects left right || affects right left
 
 let compound_join order left right =
   let sites = match order with
@@ -1552,13 +1622,19 @@ let compound_join order left right =
   end in
   <| direct_object= Nothing;
      loads= left.loads ++ right.loads;
-     observable_load= left.observable_load || right.observable_load;
+     observable_access= left.observable_access || right.observable_access;
      volatile_decay= left.volatile_decay || right.volatile_decay;
      stores= left.stores ++ right.stores;
      calls= left.calls ++ right.calls;
      automatic_objects= left.automatic_objects ++ right.automatic_objects;
      exposed_objects= left.exposed_objects ++ right.exposed_objects;
-     compound_updates= sites |>
+     compound_updates= sites;
+     initializer_risk= match (left.initializer_risk, right.initializer_risk, order) with
+       | (Just loc, _, _) -> Just loc
+       | (_, Just loc, _) -> Just loc
+       | (_, _, CA_initializer loc) -> if initializer_interference left right then Just loc else Nothing
+       | _ -> Nothing
+     end |>
 
 (* Add a new subtree at the front so long blocks and initializer lists
    do not repeatedly copy all the effects collected so far. *)
@@ -1622,13 +1698,51 @@ let rec compound_expression (A.AnnotatedExpression _ _ loc node) =
      not load the volatile element. *)
   let decay e =
     let body = scan e in
-    <| body with volatile_decay= compound_observable e || body.volatile_decay |> in
+    (* The array of a temporary struct/union arrives as an rvalue.
+       genTyping's member lookup discarded its qualifiers, so a load
+       through this decay may be volatile even for a fixed subscript. *)
+    let observable = match GenTypes.genTypeCategoryOf e with
+      | GenTypes.GenRValueType _ -> true
+      | GenTypes.GenLValueType _ _ _ -> compound_observable e
+    end in
+    <| body with volatile_decay= observable || body.volatile_decay |> in
   let optional = compound_optional scan in
+  (* Aggregate nodes often carry only a synthetic location. Report
+     the source expression on the left of the conflicting boundary.
+     An ordinary arithmetic compound literal immediately read for
+     its value has no escaping address. Keep all effects of its
+     initializer without counting the fresh object as an alias. *)
+  let initializers xs =
+    (* An atomic destination adds a pure conversion wrapper with the
+       aggregate's synthetic location. Use its source for both the
+       effect check and the diagnostic. *)
+    let source e = match e with
+      | A.AnnotatedExpression _ _ _ (A.AilEatomic inner) -> inner
+      | _ -> e
+    end in
+    let item e = match e with
+      | A.AnnotatedExpression _ _ _ (A.AilErvalue
+          (A.AnnotatedExpression _ _ _ (A.AilEcompound qs ty inner))) ->
+          if not qs.Ctype.volatile && AilTypesAux.is_arithmetic ty then value inner else scan e
+      | _ -> scan e
+    end in
+    List.foldl (fun rest opt -> match opt with
+      | Nothing -> rest
+      | Just e ->
+          let src = source e in
+          compound_join (CA_initializer (locOf src)) (item src) rest
+    end) compound_empty (List.reverse xs) in
+  (* For initializer ordering, a volatile or atomic write is observable
+     even at a different address. Mark the completed expression only.
+     D13 checks the address computation before this final access. *)
+  let write e lhs effects =
+    let body = compound_store lhs.direct_object effects in
+    <| body with observable_access= body.observable_access || compound_observable e || lhs.volatile_decay |> in
   let assignment e1 e2 =
     let l = scan e1 in
     let r = scan e2 in
-    (l, r, compound_store l.direct_object (compound_join CA_unordered l r)) in
-  let post e = let body = scan e in compound_store body.direct_object body in
+    (l, r, write e1 l (compound_join CA_unordered l r)) in
+  let post e = let body = scan e in write e body body in
   match node with
     | A.AilEcompoundAssign lhs _ rhs ->
         let (l, r, body) = assignment lhs rhs in
@@ -1638,7 +1752,7 @@ let rec compound_expression (A.AnnotatedExpression _ _ loc node) =
         let site = <|
           update_loc= loc; destination= l.direct_object; address_inputs= l.loads;
           competing_calls= r.calls;
-          address_risk= if l.observable_load then Just "its address may use a volatile or atomic read" else Nothing
+          address_risk= if l.observable_access then Just "its address may use a volatile or atomic read" else Nothing
         |> in
         <| body with compound_updates= site :: body.compound_updates |>
     | A.AilEassign lhs rhs -> let (_, _, body) = assignment lhs rhs in body
@@ -1678,7 +1792,7 @@ let rec compound_expression (A.AnnotatedExpression _ _ loc node) =
     | A.AilErvalue e ->
         let body = scan e in
         <| body with direct_object= Nothing; loads= body.direct_object :: body.loads;
-           observable_load= compound_observable e || body.volatile_decay || body.observable_load;
+           observable_access= compound_observable e || body.volatile_decay || body.observable_access;
            volatile_decay= false |>
     | A.AilEarray_decay e -> compound_expose e (decay e)
     | A.AilEfunction_decay e -> scan e
@@ -1694,8 +1808,8 @@ let rec compound_expression (A.AnnotatedExpression _ _ loc node) =
           | Nothing -> illTypedAil loc "AilEgeneric"
         end
     | A.AilEgeneric _ Nothing _ -> illTypedAil loc "AilEgeneric"
-    | A.AilEarray _ _ es -> compound_list CA_initializer optional es
-    | A.AilEstruct _ fields -> compound_list CA_initializer (fun (_, e) -> optional e) fields
+    | A.AilEarray _ _ es -> initializers es
+    | A.AilEstruct _ fields -> initializers (List.map snd fields)
     | A.AilEunion _ _ opt -> optional opt
     | A.AilEcompound _ _ e -> compound_store Nothing (scan e)
     | A.AilEgcc_statement bs ss ->
@@ -1760,9 +1874,9 @@ let compound_scope params body =
     | Just sym -> unknown || not (Set.member sym locals) || Set.member sym exposed
   end in
   ( (List.filter visible body.stores, body.calls)
-  , List.map (fun site ->
+  , (List.map (fun site ->
       (site, List.filter visible (site.destination :: site.address_inputs))
-    ) body.compound_updates )
+    ) body.compound_updates, body.initializer_risk) )
 
 type compound_effects = map Symbol.sym (list (maybe Symbol.sym) * list (maybe Symbol.sym))
 
@@ -1778,24 +1892,27 @@ let rec compound_conflict effects watched seen = function
       match Map.lookup fn effects with
         | Nothing -> true
         | Just (writes, callees) ->
-            let conflicts = function
-              | Nothing -> true
-              | Just sym -> List.any (function
-                  | Nothing -> true
-                  | Just obj -> Symbol.symbolEquality sym obj
-                end) watched
-            end in
+            let conflicts write = List.any (compound_may_alias write) watched in
             if List.any conflicts writes then true else
             compound_conflict effects watched (Set.insert fn seen) (callees ++ rest)
       end
 end
 
-let check_compound_sites effects sites : E.elabM unit =
+let check_compound_sites effects groups : E.elabM unit =
+  let sites = List.concat (List.map fst groups) in
   let unsafe_site (site, watched) =
     Maybe.isJust site.address_risk ||
       (not (List.null watched) && compound_conflict effects watched {} site.competing_calls) in
   match List.find unsafe_site sites with
-    | Nothing -> E.return ()
+    | Nothing ->
+        (* Keep D13's more specific operator diagnosis when both apply. *)
+        match List.mapMaybe snd groups with
+          | [] -> E.return ()
+          | loc :: _ ->
+              error (Loc.stringFromLocation (Loc.with_cursor loc) ^ ": "
+                ^ "Translation.translate_expression: refused - initializer list whose expressions may interfere"
+                ^ " (upstream can interleave indeterminately sequenced evaluations, C17 6.7.9#23, tray 107)")
+        end
     | Just (site, _) ->
         let reason = match site.address_risk with
           | Just msg -> msg
@@ -1823,12 +1940,12 @@ let check_compound_program stdlib sigm =
   let effects = Map.fromList (List.filter (fun (sym, _) -> known sym) (List.map fst summaries)) in
   let globals = List.map snd sigm.A.object_definitions ++ List.map fst sigm.A.static_assertions in
   let (_, sites) = compound_scope [] (compound_list CA_ordered compound_expression globals) in
-  check_compound_sites effects (sites ++ List.concat (List.map snd summaries))
+  check_compound_sites effects (sites :: List.map snd summaries)
 
 (* The constant-expression mini-run has no typed function bodies. *)
 let check_compound_constant e =
   let (_, sites) = compound_scope [] (compound_expression e) in
-  check_compound_sites Map.empty sites
+  check_compound_sites Map.empty [sites]
 
 val translate_expression:
   maybe (
@@ -2993,23 +3110,23 @@ end
           end
       
       | A.AilEcall (A.AnnotatedExpression _ _ _ (A.AilEbuiltin (A.AilBatomic A.AilBAstore))) es ->
-          translate_atomic_explicit loc self AtomicStoreExplicit es
+          translate_atomic_explicit loc self stdlib AtomicStoreExplicit es
       | A.AilEcall (A.AnnotatedExpression _ _ _ (A.AilEbuiltin (A.AilBatomic A.AilBAload))) es ->
-          translate_atomic_explicit loc self AtomicLoadExplicit es
+          translate_atomic_explicit loc self stdlib AtomicLoadExplicit es
       | A.AilEcall (A.AnnotatedExpression _ _ _ (A.AilEident (Symbol.Symbol _ _ (Symbol.SD_Id "atomic_thread_fence")))) es ->
-          translate_atomic_explicit loc self AtomicThreadFence es
+          translate_atomic_explicit loc self stdlib AtomicThreadFence es
       | A.AilEcall (A.AnnotatedExpression _ _ _ (A.AilEbuiltin (A.AilBatomic A.AilBAcompare_exchange_strong))) es ->
-          translate_atomic_explicit loc self AtomicCompareExchangeStrongExplicit es
+          translate_atomic_explicit loc self stdlib AtomicCompareExchangeStrongExplicit es
       | A.AilEcall (A.AnnotatedExpression _ _ _ (A.AilEbuiltin (A.AilBatomic A.AilBAcompare_exchange_weak))) es ->
-          translate_atomic_explicit loc self AtomicCompareExchangeWeakExplicit es
+          translate_atomic_explicit loc self stdlib AtomicCompareExchangeWeakExplicit es
       | A.AilEcall (A.AnnotatedExpression _ _ _ (A.AilEbuiltin (A.AilBlinux A.AilBLwrite))) es ->
-          translate_atomic_explicit loc self LinuxStore es
+          translate_atomic_explicit loc self stdlib LinuxStore es
       | A.AilEcall (A.AnnotatedExpression _ _ _ (A.AilEbuiltin (A.AilBlinux A.AilBLread))) es ->
-          translate_atomic_explicit loc self LinuxLoad es
+          translate_atomic_explicit loc self stdlib LinuxLoad es
       | A.AilEcall (A.AnnotatedExpression _ _ _ (A.AilEbuiltin (A.AilBlinux A.AilBLfence))) es ->
-          translate_atomic_explicit loc self LinuxFence es
+          translate_atomic_explicit loc self stdlib LinuxFence es
       | A.AilEcall (A.AnnotatedExpression _ _ _ (A.AilEbuiltin (A.AilBlinux A.AilBLrmw))) es ->
-          translate_atomic_explicit loc self LinuxRMW es
+          translate_atomic_explicit loc self stdlib LinuxRMW es
       
       | A.AilEcall (A.AnnotatedExpression _ _ _ (A.AilEbuiltin A.AilBcopy_alloc_id)) [from_e; to_e] ->
           E.wrapped_fresh_symbol (C.BTy_loaded C.OTy_integer) >>= fun loaded_from_wrp ->
@@ -3229,7 +3346,7 @@ end
               | ([pat], [core_e]) ->
                   Caux.mk_wseq_e pat core_e
               | (_ :: _, _ :: _) ->
-                  (* STD (§6.7.9#23) the evaluations are unsequenced *)
+                  (* Interfering initializer expressions are refused above, tray 107. *)
                   Caux.mk_wseq_e (Caux.mk_tuple_pat pat_acc) (Caux.add_std "§6.7.9#23" (Caux.mk_unseq_e core_e_acc))
               | _ ->
                   (* this is not possible (the Ail would be illformed) *)
@@ -3268,7 +3385,7 @@ end
               | ([pat], [core_e]) ->
                   Caux.mk_wseq_e pat core_e
               | (_ :: _, _ :: _) ->
-                  (* STD (§6.7.9#23) the evaluations are unsequenced *)
+                  (* Interfering initializer expressions are refused above, tray 107. *)
                   Caux.mk_wseq_e (Caux.mk_tuple_pat pat_acc) (Caux.add_std "§6.7.9#23" (Caux.mk_unseq_e core_e_acc))
               | _ ->
                   (* this is not possible (the Ail would be illformed) *)
@@ -3308,16 +3425,27 @@ end
 
       | A.AilEcompound qs ty e ->
           let core_ty = Caux.mk_ail_ctype_pe ty in
-          let oTy = force_core_object_type_of_ctype (ctype_of e) in
           E.wrapped_fresh_symbol (C.BTy_object C.OTy_pointer) >>= fun obj_wrp ->
-          E.wrapped_fresh_symbol (C.BTy_loaded oTy)           >>= fun e_wrp   ->
-          self e                                              >>= fun core_e  ->
+          (* Fork, tray 106. Scalar compound literals need initializer
+             conversion too (C17 6.5.2.5#6), e.g. (_Atomic(_Bool)){2}.
+             Keep aggregate translation and fresh-symbol order intact.
+             The latter is visible in the libc Core dumps for div. *)
+          begin
+            if AilTypesAux.is_scalar (Ctype.unatomic ty) then
+              translate_assignment_conversion self stdlib ty e >>= fun (oTy, core_e, convert) ->
+              E.wrapped_fresh_symbol (C.BTy_loaded oTy) >>= fun e_wrp ->
+              E.return (e_wrp, core_e, convert e_wrp.E.sym_pe)
+            else
+              let oTy = force_core_object_type_of_ctype (ctype_of e) in
+              E.wrapped_fresh_symbol (C.BTy_loaded oTy) >>= fun e_wrp ->
+              self e >>= fun core_e ->
+              E.return (e_wrp, core_e, e_wrp.E.sym_pe)
+          end >>= fun (e_wrp, core_e, init_pe) ->
           (* STD §6.5.2.5#3 *)
           E.register_compound_literal loc (Symbol.PrefCompoundLiteral (locOf e) (Symbol.digest_of_sym e_wrp.E.sym_sym)) obj_wrp.E.sym_sym qs.Ctype.const ty >>= fun () ->
           E.return begin
-            (* NOTE: the elaboration ensures [ty] and the type of [e] are the same *)
             Caux.mk_wseq_e e_wrp.E.sym_pat core_e begin
-            Caux.mk_wseq_e (Caux.mk_empty_pat C.BTy_unit) (Caux.pstore loc core_ty obj_wrp.E.sym_pe e_wrp.E.sym_pe Cmm.NA) begin
+            Caux.mk_wseq_e (Caux.mk_empty_pat C.BTy_unit) (Caux.pstore loc core_ty obj_wrp.E.sym_pe init_pe Cmm.NA) begin
               (* STD §6.5.2.5#5, sentence 1 *)
               Caux.mk_pure_e obj_wrp.E.sym_pe
             end end
@@ -4462,7 +4590,7 @@ let rec translate_stmt stdlib tagDefs f env stmt : E.elabM (C.expr unit) =
           end
         else if AilTypesAux.atomic_qualified_unqualified AilTypesAux.is_pointer env.return_ty && Aaux.is_null_pointer_constant e then
           E.return begin
-            mk_run_with_lifetime_e loc env.return_lab visible_syms_tys [] [Caux.mk_specified_pe (Caux.mk_nullptr_pe env.return_ty)]
+            mk_run_with_lifetime_e loc env.return_lab visible_syms_tys [] [Caux.mk_specified_pe (Caux.mk_nullptr_pe (call_null_type env.return_ty))]
           end
         else
           let e_ty = ctype_of e in
@@ -4473,8 +4601,12 @@ let rec translate_stmt stdlib tagDefs f env stmt : E.elabM (C.expr unit) =
               C.BTy_loaded (force_core_object_type_of_ctype e_ty) in
           translate_expression true e >>= fun core_e ->
           E.wrapped_fresh_symbol bTy  >>= fun e_wrp  ->
-        (* All the visible objects from the current function need to be killed. *)
-        if AilTypesAux.atomic_qualified_unqualified AilTypesAux.is_Bool env.return_ty && AilTypesAux.is_pointer (ctype_of e) then
+          (* Fork, tray 106. Return converts as if by assignment, even if
+             the caller discards the result (C17 6.8.6.4#3). AilEatomic
+             wraps the operand without converting its value. *)
+          let src_ty = Ctype.unatomic e_ty in
+          let dst_ty = Ctype.unatomic env.return_ty in
+        if AilTypesAux.is_Bool dst_ty && AilTypesAux.is_pointer src_ty then
             (* By Ail's typing we know that [e] is a pointer *)
             E.wrapped_fresh_symbol (C.BTy_loaded C.OTy_integer) >>= fun conv_wrp ->
             E.return begin
@@ -4485,8 +4617,8 @@ let rec translate_stmt stdlib tagDefs f env stmt : E.elabM (C.expr unit) =
             end
         else
           let ret_pe =
-            if AilTypesAux.atomic_qualified_unqualified AilTypesAux.is_arithmetic env.return_ty && AilTypesAux.is_arithmetic (ctype_of e) then
-                conv_loaded_arith stdlib (ctype_of e) env.return_ty e_wrp.E.sym_pe
+            if AilTypesAux.is_arithmetic dst_ty && AilTypesAux.is_arithmetic src_ty then
+                conv_loaded_arith stdlib src_ty dst_ty e_wrp.E.sym_pe
             else
               e_wrp.E.sym_pe in
           E.return begin
@@ -4672,6 +4804,17 @@ let rec translate_stmt stdlib tagDefs f env stmt : E.elabM (C.expr unit) =
                     (mk_store (Caux.mk_unspecified_pe ty) Cmm.NA)
                 end
             | Just e ->
+              (* Fork, tray 106. AilEatomic wraps the source value but
+                 does not convert it to the destination's value type.
+                 Scalar initialization uses assignment conversion (C17
+                 6.7.9#11), including conversion to _Bool. *)
+              if AilTypesAux.is_atomic ty then
+                translate_assignment_conversion (translate_expression true) stdlib ty e
+                  >>= fun (oTy, core_e, convert) ->
+                E.wrapped_fresh_symbol (C.BTy_loaded oTy) >>= fun e_wrp ->
+                E.return (Caux.mk_sseq_e e_wrp.E.sym_pat core_e
+                  (mk_store (convert e_wrp.E.sym_pe) Cmm.NA))
+              else
                 let oTy = force_core_object_type_of_ctype (ctype_of e) in
                 E.wrapped_fresh_symbol (C.BTy_loaded oTy) >>= fun e_wrp ->
                   match (* Ctype.unatomic_ *) Ctype.proj_ctype_ ty with
@@ -4839,13 +4982,24 @@ let translate_program stdlib (startup_sym_opt, sigm) =
                   if AilTypesAux.is_pointer ty && Aaux.is_null_pointer_constant expr then
                     E.return (
                       C.BTy_loaded C.OTy_pointer,
-                      Caux.mk_pure_e (Caux.mk_specified_pe (Caux.mk_nullptr_pe ty))
+                      Caux.mk_pure_e (Caux.mk_specified_pe (Caux.mk_nullptr_pe ty)),
+                      fun pe -> pe
                     )
                   else
+                    let translate = wrapped_translate_expression Nothing true (ECTX_glob sym sym_global)
+                      ((Nothing: maybe Symbol.sym), (Nothing: maybe Symbol.sym)) stdlib core_tagDefs in
                     (* NOTE: we use `with_block_objects`, for the compound_literal tracking *)
                     E.with_block_objects [] begin
-                      wrapped_translate_expression Nothing true (ECTX_glob sym sym_global) ((Nothing: maybe Symbol.sym), (Nothing: maybe Symbol.sym)) stdlib core_tagDefs expr
-                    end >>= fun (_, compound_lits, core) ->
+                      (* Tray 106. Apply the same conversion at static duration. *)
+                      if AilTypesAux.is_atomic ty then
+                        translate_assignment_conversion translate stdlib ty expr
+                      else
+                        translate expr >>= fun core ->
+                        let convert pe =
+                          if AilTypesAux.is_arithmetic ty then conv_loaded_arith stdlib (ctype_of expr) ty pe
+                          else pe in
+                        E.return (force_core_object_type_of_ctype (ctype_of expr), core, convert)
+                    end >>= fun (_, compound_lits, (oTy, core, convert)) ->
                     let lit_pats_core_creates : list (C.pattern * C.expr unit) =
                       List.map (fun (loc, prefix, sym, is_const, ty) ->
                         let core_ty = Caux.mk_ail_ctype_pe ty in
@@ -4853,16 +5007,11 @@ let translate_program stdlib (startup_sym_opt, sigm) =
                         , Caux.pcreate loc (Caux.mk_alignof_pe core_ty) core_ty prefix )
                       ) compound_lits in
                     E.return (
-                      C.BTy_loaded (force_core_object_type_of_ctype (ctype_of expr)),
-                      Caux.mk_sseqs lit_pats_core_creates core
+                      C.BTy_loaded oTy, Caux.mk_sseqs lit_pats_core_creates core, convert
                     )
-                end >>= fun (e_bTy, core_e) ->
+                end >>= fun (e_bTy, core_e, convert) ->
                 E.fresh_elab_sym Symbol.SD_None >>= fun e_sym ->
-                let core_init_e =
-                  if AilTypesAux.is_integer ty || AilTypesAux.is_floating ty then
-                    conv_loaded_arith stdlib (ctype_of expr) ty (Caux.mk_sym_pe e_sym)
-                  else
-                    Caux.mk_sym_pe e_sym in
+                let core_init_e = convert (Caux.mk_sym_pe e_sym) in
                 let mk_store =
                   (* const-qualified globals are made read-only *)
                   if qs.Ctype.const then Caux.pstore_lock else Caux.pstore in

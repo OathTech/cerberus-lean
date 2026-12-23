@@ -383,6 +383,14 @@ val well_typed_conditional:
     (Loc.t * Loc.t * Loc.t * Loc.t) ->
     genType -> genType -> genType -> bool -> bool -> E.errorM genTypeCategory
 let well_typed_conditional (loc_cond, loc_e1, loc_e2, loc_e3) gty1 gty2 gty3 is_null2 is_null3 =
+  (* Fork, trays 104 and 106. This representation puts element
+     qualifiers on the array itself. Combining those qualifiers like
+     scalar ones can silently change the C17 compatibility question. *)
+  let different_array_qualifiers = match (gty2, gty3) with
+    | (GenPointer qs2 (Ctype _ (Array _ _)), GenPointer qs3 (Ctype _ (Array _ _))) ->
+        qs2 <> qs3
+    | _ -> false
+  end in
   if is_scalar gty1 && not (is_byte gty1) then
     E.add "§6.5.15#2" >>
     if is_arithmetic gty2 && is_arithmetic gty3 then
@@ -400,6 +408,9 @@ let well_typed_conditional (loc_cond, loc_e1, loc_e2, loc_e3) gty1 gty2 gty3 is_
       E.add "§6.5.15#5, sentence 3" >>
       E.return (GenRValueType GenVoid)
     
+    else if different_array_qualifiers then
+      E.fail (Loc.with_cursor loc_cond) (TError_NotYetSupported
+        "GenTyping.well_typed_conditional: refused - pointers to arrays with different element qualifiers")
     else match composite_pointer gty2 gty3 with
       | Just gty ->
           E.add "§6.5.15#3, bullet 4" >>
@@ -596,6 +607,57 @@ type annotation_context =
     (* otherwise *)
   | CTXother
 
+(* Fork, tray 106. Losing array qualifications can expose a writable
+   atomic object through a nested array or an aggregate. Follow only
+   by-value subobjects. Each distinct tag is queued once, so one step
+   per tag definition suffices even for shared substructures. *)
+val array_base_type: ctype -> ctype
+declare {lean} termination_argument array_base_type = automatic
+let rec array_base_type ty = match ty with
+  | Ctype _ (Array elem _) -> array_base_type elem
+  | _ -> ty
+end
+
+val has_atomic_subobject: sigma unit -> ctype -> bool
+let has_atomic_subobject sigm ty =
+  let add (found, pending, seen) t =
+    let enqueue tag =
+      if List.elem tag seen then (found, pending, seen)
+      else (found, tag :: pending, tag :: seen) in
+    match array_base_type t with
+      | Ctype _ (Atomic _) -> (true, pending, seen)
+      | Ctype _ (Struct tag) -> enqueue tag
+      | Ctype _ (Union tag) -> enqueue tag
+      | _ -> (found, pending, seen)
+    end in
+  let add_member state (_, (_, _, _, t)) = add state t in
+  let step (found, pending, seen) _ =
+    if found then (true, [], seen) else
+    match pending with
+      | [] -> (false, [], seen)
+      | tag :: rest ->
+          let state = (false, rest, seen) in
+          match lookup_tag_definition sigm tag with
+            | Just (StructDef fields flex) ->
+                let state = List.foldl add_member state fields in
+                match flex with
+                  | Just (FlexibleArrayMember _ _ _ t) -> add state t
+                  | Nothing -> state
+                end
+            | Just (UnionDef fields) -> List.foldl add_member state fields
+            | Nothing -> (true, [], seen)
+          end
+    end in
+  let (direct, tags, seen) = add (false, [], []) ty in
+  if List.null tags then direct else
+  let (found, remaining, _) = List.foldl step (direct, tags, seen) sigm.tag_definitions in
+  found || not (List.null remaining)
+
+val refuse_atomic_decay: Loc.t -> E.errorM (expression genTypeCategory)
+let refuse_atomic_decay loc =
+  E.fail (Loc.with_cursor loc) (TError_NotYetSupported
+    "GenTyping.perform_decays: refused - array decay may lose atomic subobject qualifiers")
+
 val annotate_expression:
   (Loc.t -> sigma unit -> gamma -> bindings -> list (statement unit) -> E.errorM (list (statement genTypeCategory))) ->
   sigma unit -> gamma -> annotation_context -> expression unit -> E.errorM (expression genTypeCategory)
@@ -687,6 +749,9 @@ let rec annotate_expression annotate_block sigm gamm ctx (AnnotatedExpression ()
               E.constraint_violation (with_cursor_from (locOf e) loc) IndirectionNotPointer
         end
     
+    (* Fork, tray 106. The postfix result is the old value, without
+       the operand's atomic wrapper. This matters even in an unevaluated
+       generic selection (C17 6.5.2.4#2-3, 6.3.2.1#2). *)
     | AilEunary (PostfixIncr as uop) e ->
         annotate_expression CTXincr e >>= fun e' ->
         match GenTypes.genTypeCategoryOf e' with
@@ -697,7 +762,7 @@ let rec annotate_expression annotate_block sigm gamm ctx (AnnotatedExpression ()
                        complete object type, but then #2 defers to §6.5.6#2 which does. *)
               if AAux.modifiable sigm qs' ty' && (AAux.atomic_qualified_unqualified AAux.is_real ty' ||
                                                   AAux.atomic_qualified_unqualified (AAux.is_pointer_to_complete_object sigm) ty') then
-                E.return (AilEunary uop e', GenRValueType (inject_type ty'))
+                E.return (AilEunary uop e', GenRValueType (inject_type (unatomic ty')))
               else
                 E.constraint_violation (with_cursor_from (locOf e) loc) (InvalidArgumentTypeUnaryIncrement ty')
           | _ ->
@@ -714,7 +779,7 @@ let rec annotate_expression annotate_block sigm gamm ctx (AnnotatedExpression ()
                        complete object type, but then #2 defers to §6.5.6#2 which does. *)
               if AAux.modifiable sigm qs' ty' && (AAux.atomic_qualified_unqualified AAux.is_real ty' ||
                                                   AAux.atomic_qualified_unqualified (AAux.is_pointer_to_complete_object sigm) ty') then
-                E.return (AilEunary uop e', GenRValueType (inject_type ty'))
+                E.return (AilEunary uop e', GenRValueType (inject_type (unatomic ty')))
               else
                 E.constraint_violation (with_cursor_from (locOf e) loc) (InvalidArgumentTypeUnaryDecrement ty')
           | _ ->
@@ -899,18 +964,18 @@ let rec annotate_expression annotate_block sigm gamm ctx (AnnotatedExpression ()
                   let params_wo_ptr = [(qs, Ctype [] $ unatomic_ object_ty, false); (no_qualifiers, memorder_ty, false)] in
                   let gen_fun_ty = GenRValueType (GenFunction (qs, Ctype [] Void) ((qs, Ctype [] $ Pointer qs object_ty, false) :: params_wo_ptr) false) in
                   guard_violation loc_cursor (AtomicAddressArgumentMustBeAtomic AtomicStore object_ty) (AAux.is_atomic object_ty) >>= fun () ->
+                  (* Fork, tray 106. The store parameter is volatile A *.
+                     In particular, do not discard const when the value
+                     conversion makes an otherwise invalid store executable. *)
+                  let target_qs = <| no_qualifiers with volatile = true |> in
+                  guard_violation loc_cursor
+                    (FunctionParameterAsSimpleAssignment DiscardsQualifiers (Ctype [] (Pointer target_qs object_ty)) object_gty)
+                    (AAux.sub_qualifiers qs target_qs) >>= fun () ->
                   annotate_arguments loc_cursor false (desired_e :: order_e :: args) (Just params_wo_ptr) >>= fun es' ->
-                  match memory_order_of_expr order_e with
-                  | Just Cmm_csem.Acquire ->
-                    E.undef loc_cursor Undefined.UB205_atomic_store_memorder
-                  | Just Cmm_csem.Consume ->
-                    E.undef loc_cursor Undefined.UB205_atomic_store_memorder
-                  | Just Cmm_csem.Acq_rel ->
-                    E.undef loc_cursor Undefined.UB205_atomic_store_memorder
-                  | _ ->
-                    E.return (AilEcall (AnnotatedExpression gen_fun_ty annots' loc' $ AilEbuiltin b) (object_e' :: es')
-                             , GenRValueType GenVoid)
-                  end
+                  (* Fork, tray 106. The order constraint is semantic.
+                     Check the typed order only when the operation runs. *)
+                  E.return (AilEcall (AnnotatedExpression gen_fun_ty annots' loc' $ AilEbuiltin b) (object_e' :: es')
+                           , GenRValueType GenVoid)
               | gty ->
                   E.constraint_violation loc_cursor $ AtomicAddressArgumentMustBePointer AtomicStore gty
             end
@@ -924,15 +989,9 @@ let rec annotate_expression annotate_block sigm gamm ctx (AnnotatedExpression ()
                   let gen_fun_ty = GenRValueType (GenFunction (qs, ret_ty) ((qs, Ctype [] $ Pointer qs object_ty, false) :: params_wo_ptr) false) in
                   guard_violation loc_cursor (AtomicAddressArgumentMustBeAtomic AtomicLoad object_ty) (AAux.is_atomic object_ty) >>= fun () ->
                   annotate_arguments loc_cursor false (order_e :: args) (Just params_wo_ptr) >>= fun es' ->
-                  match memory_order_of_expr order_e with
-                  | Just Cmm_csem.Release ->
-                    E.undef loc_cursor Undefined.UB206_atomic_load_memorder
-                  | Just Cmm_csem.Acq_rel ->
-                    E.undef loc_cursor Undefined.UB206_atomic_load_memorder
-                  | _ ->
-                    E.return (AilEcall (AnnotatedExpression gen_fun_ty annots' loc' $ AilEbuiltin b) (object_e' :: es')
-                             , GenRValueType (inject_type ret_ty))
-                  end
+                  (* As for stores, check the order at execution. *)
+                  E.return (AilEcall (AnnotatedExpression gen_fun_ty annots' loc' $ AilEbuiltin b) (object_e' :: es')
+                           , GenRValueType (inject_type ret_ty))
               | gty ->
                   E.constraint_violation loc_cursor $ AtomicAddressArgumentMustBePointer AtomicLoad gty
             end
@@ -1339,7 +1398,10 @@ let rec annotate_expression annotate_block sigm gamm ctx (AnnotatedExpression ()
                 let assign_ty = AAux.rvalue_coercion ty1 in
                 E.add "§6.5.16#3, sentence 3" >>
                 annotate_assignee false SimpleAssignmentViolation loc assign_ty e2 >>= fun e2' -> 
-                E.return (AilEassign e1' e2', GenRValueType (inject_type assign_ty))
+                (* Fork, tray 106. Keep the atomic destination for the
+                   store. Only the result has the type after lvalue
+                   conversion (C17 6.5.16#3, 6.3.2.1#2). *)
+                E.return (AilEassign e1' e2', GenRValueType (inject_type (unatomic assign_ty)))
               else
                 E.constraint_violation (with_cursor_from (locOf e1) loc) AssignmentModifiableLvalue (* lvalue was not modifiable *)
           | _ ->
@@ -1838,16 +1900,32 @@ and perform_decays sigm ctx a_expr =
           (* performing the array decay *)
           if isRegister then
             E.undef Loc.unknown Undefined.UB022_register_array_decay
+          else if not (AAux.is_unqualified qs) &&
+              (match ty with
+                | Ctype _ (Array (Ctype _ (Atomic _)) _) -> false
+                | _ -> has_atomic_subobject sigm ty
+              end) then
+            refuse_atomic_decay (Loc.locOf a_expr)
           else
-            (* TODO: qualifiers?? *)
-            let () = begin
-              if not (AAux.is_unqualified qs) then
-                Debug.warn [Debug.DB_ail_typing] (fun () -> "(UNSURE) GenTyping.array_decay, qs <> {}")
-              else
-                ()
+            (* Fork, tray 106. The store address check needs the element
+               qualifiers, including those from a const struct view.
+               Only change decay directly to an atomic element pointer.
+               In particular the pointed-to type cannot itself be an
+               array (the separate C17/C23 issue in tray 104). *)
+            let ptr_ty = match ty with
+              | Ctype ann (Array (Ctype _ (Atomic _) as elem_ty) _) ->
+                  Ctype ann (Pointer qs elem_ty)
+              | _ ->
+                  let () = begin
+                    if not (AAux.is_unqualified qs) then
+                      Debug.warn [Debug.DB_ail_typing] (fun () -> "(UNSURE) GenTyping.array_decay, qs <> {}")
+                    else
+                      ()
+                  end in
+                  AAux.array_coercion ty
             end in
             E.return (
-              AnnotatedExpression (GenRValueType (inject_type (AAux.array_coercion ty)))
+              AnnotatedExpression (GenRValueType (inject_type ptr_ty))
                 std_annots (Loc.locOf a_expr) (AilEarray_decay a_expr)
             )
         else
@@ -1856,34 +1934,39 @@ and perform_decays sigm ctx a_expr =
         if not (List.elem ctx [CTXsizeof; CTXaddr]) then
           (* STD §6.3.2.1#4 *)
           (* performing the function decay *)
-          E.return match gty with
+          match gty with
             | GenFunction ty params isVariadic ->
-                AnnotatedExpression
+                E.return (AnnotatedExpression
                   (GenRValueType (GenPointer no_qualifiers (Ctype [] (Function ty params isVariadic))))
-                  std_annots (Loc.locOf a_expr) (AilEfunction_decay a_expr)
+                  std_annots (Loc.locOf a_expr) (AilEfunction_decay a_expr))
             | GenArray elem_ty sz_opt ->
               match a_expr with
                 | AnnotatedExpression _ _ _ (AilEconst (ConstantIndeterminate _)) ->
-                    a_expr
+                    E.return a_expr
                 | AnnotatedExpression _ _ _ (AilEarray false _ _) ->
                     (* NOTE: this case doesn't syntactically exist in C, since
                        array values don't exist *)
-                    a_expr
+                    E.return a_expr
                 | AnnotatedExpression _ _ _ (AilEinvalid _ _) ->
                     (* We need invalid nodes kept as is *)
-                    a_expr
+                    E.return a_expr
                 | _ ->
                     if not (List.elem ctx [CTXarray_init] && is_literal) then
+                      (* Temporary aggregate members have no qualifier
+                         slot in GenArray. Do not assume writable. *)
+                      if has_atomic_subobject sigm elem_ty then
+                        refuse_atomic_decay (Loc.locOf a_expr)
+                      else
                       let ty = Ctype [] (Array elem_ty sz_opt) in
                       (* STD §6.3.2.1#3 *)
                       (* performing the array decay *)
-                      AnnotatedExpression (GenRValueType (inject_type (AAux.array_coercion ty)))
-                        std_annots (Loc.locOf a_expr) (AilEarray_decay a_expr)
+                      E.return (AnnotatedExpression (GenRValueType (inject_type (AAux.array_coercion ty)))
+                        std_annots (Loc.locOf a_expr) (AilEarray_decay a_expr))
                     else
-                      a_expr
+                      E.return a_expr
               end
             | _ ->
-                a_expr
+                E.return a_expr
           end
         else
           E.return a_expr

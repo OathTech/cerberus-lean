@@ -132,16 +132,16 @@ def exemplarFile : file core_run_annotation :=
 /-- The default switch set as an EXPLICIT instance value (PNVI arc S1, 2026-10-05): the
     exemplar is the shipped pipeline at the switch set `Main.lean` supplies
     (`letI : CerbGlobal.Switches := ⟨CerbGlobal.defaultSwitches⟩`); every lifted entry below
-    is applied to it positionally (`@drive ⟨n⟩ ip₀ sw₀ …`), after the fuel instance (binder
-    order `[LemFuel] [CerberusImpl.ImplProfile] [CerbGlobal.Switches]`). A plain `def`, not an `instance`: nothing
-    resolves to it implicitly (`scripts/check_no_fuel_numerals.sh` rule W1). -/
+    receives it positionally after the fuel, profile and trace policy
+    (`@drive ⟨n⟩ ip₀ tm sw₀ …`). Keeping it an `abbrev` avoids an implicit
+    switch instance (`scripts/check_no_fuel_numerals.sh` rule W1). -/
 abbrev sw₀ : CerbGlobal.Switches := ⟨CerbGlobal.defaultSwitches⟩
 
 /-- The default implementation profile as an EXPLICIT instance value (impl-profile S1,
     2026-11-22): the exemplar is the shipped pipeline at the profile `Main.lean` supplies
     by default (`CerberusImpl.defaultImpl`, upstream's `DefaultImpl`); it is applied
-    positionally between the fuel and the switch set (binder order
-    `[LemFuel] [CerberusImpl.ImplProfile] [CerbGlobal.Switches]`). Not an `instance`
+    positionally before the trace policy and the switch set (binder order
+    `[LemFuel] [CerberusImpl.ImplProfile] [CerbUtils.TraceMode] [CerbGlobal.Switches]`). Not an `instance`
     (`scripts/check_no_fuel_numerals.sh` rule W3). -/
 abbrev ip₀ : CerberusImpl.ImplProfile := CerberusImpl.defaultImpl
 
@@ -154,13 +154,13 @@ def dst₀ [LemFuel] (sup : Nat) (top : Int) (digest : String) : driver_state :=
   (initial_driver_state sup top digest exemplarFile CerbFS.fs_initial_state).1
 
 /-- THE SHIPPED RUN at fuel `n` and address-space top `top`: the production
-    runner `CerbND.runND` on the production pipeline `drive`, cold start at
+    runner `CerbND.runND` on the production pipeline `drive`, for either trace policy. Cold start at
     `top`, `["cmdname"]` — the whole thing at ONE instance `⟨n⟩` (Main.lean's
     `letI : LemFuel := ⟨fuel⟩` around `runPipeline`, exactly; `top` is
     Main.lean's `--address-space-top`). -/
-def run (n : Nat) (top : Int) (digest : String) :
+def run [tm : CerbUtils.TraceMode] (n : Nat) (top : Int) (digest : String) :
     List (nd_status driver_result driver_error driver_state × List String × driver_state) :=
-  @CerbND.runND _ _ _ _ _ ⟨n⟩ (@drive ⟨n⟩ ip₀ sw₀ fmapEmpty fmapEmpty false exemplarFile ["cmdname"]) (@dst₀ ⟨n⟩ 0 top digest)
+  @CerbND.runND _ _ _ _ _ ⟨n⟩ (@drive ⟨n⟩ ip₀ tm sw₀ fmapEmpty fmapEmpty false exemplarFile ["cmdname"]) (@dst₀ ⟨n⟩ 0 top digest)
 
 /-- The postcondition: the delivered Core value is `Specified(42)`. -/
 def post (r : driver_result) (_ : driver_state) : Prop :=
@@ -170,7 +170,7 @@ def post (r : driver_result) (_ : driver_state) : Prop :=
 
 /-- The consumer's acceptance shape at fuel 0: the runner's own leaf
     (`CerbND.runNDFuel_zero`) — nothing of the pipeline runs. -/
-theorem exemplar_certified_shipped_zero (top : Int) (digest : String) :
+theorem exemplar_certified_shipped_zero [CerbUtils.TraceMode] (top : Int) (digest : String) :
     ∀ o ∈ run 0 top digest,
       (∃ st, o.1 = Killed st CerbND.fuelExhaustedKill) ∨ (∃ r, o.1 = Active r ∧ post r o.2.2) := by
   intro o ho
@@ -186,7 +186,7 @@ theorem exemplar_certified_shipped_zero (top : Int) (digest : String) :
     distinguished kill, state unchanged. By `rfl` evaluation of the
     concrete prefix (the elaborator's whnf of the SETUP is cheap; it is a
     driver ROUND that is not). -/
-theorem exemplar_killed_at_one (top : Int) (digest : String) :
+theorem exemplar_killed_at_one [CerbUtils.TraceMode] (top : Int) (digest : String) :
     ∀ o ∈ run (Nat.succ 0) top digest, ∃ st, o.1 = Killed st CerbND.fuelExhaustedKill := by
   intro o ho
   have h := List.mem_singleton.mp ho
@@ -282,13 +282,13 @@ theorem prepare_exit_single (cs : core_state) (th : thread_state) (v : value)
 /-- One worklist step at counter `fl + 2` (ambient `Nat.succ k`): the
     single thread's step list is `[Step_done2 v]`; the loop records it and
     stops (`find_can_advance` finds nothing to advance). -/
-theorem loop_step_done {k : Nat} (fl : Nat) (eds : Fmap sym integerType) (tds : Fmap sym (CerbLocation.Loc × tag_definition))
+theorem loop_step_done [tm : CerbUtils.TraceMode] {k : Nat} (fl : Nat) (eds : Fmap sym integerType) (tds : Fmap sym (CerbLocation.Loc × tag_definition))
     (acc : Fmap thread_id (List core_step2))
     {dst : driver_state} {th : thread_state} {v : value}
     (hth : dst.core_state0.thread_states = [(0, (none, th))])
     (hsteps : @step_ctx ⟨Nat.succ k⟩ ip₀ eds tds dst.layout_state dst.core_file dst.core_extern 0
       (none, th) = [Step_done2 v]) :
-    runOne (@drive_nonmemory_steps_aux2_lemFuel ⟨Nat.succ k⟩ ip₀ sw₀ (Nat.succ (Nat.succ fl))
+    runOne (@drive_nonmemory_steps_aux2_lemFuel ⟨Nat.succ k⟩ ip₀ tm sw₀ (Nat.succ (Nat.succ fl))
         eds tds acc [0]) dst =
       (NDactive (fmapAddBy defaultCompare 0 [Step_done2 v] acc), dst) := by
   conv => lhs; unfold drive_nonmemory_steps_aux2_lemFuel
@@ -311,14 +311,14 @@ theorem loop_step_done {k : Nat} (fl : Nat) (eds : Fmap sym integerType) (tds : 
     2026-11-06: the C library's `exit` is installed and `driver2` re-entered); `hexit` says it
     is not (the exemplar file defines no `exit`: `extern = fmapEmpty`), and `hrouted` that no
     routing happened (M3b: a routed `exit` that returns is a loud kill in the same arm). -/
-theorem process_done {k : Nat} (eds : Fmap sym integerType) (tds : Fmap sym (CerbLocation.Loc × tag_definition))
+theorem process_done [tm : CerbUtils.TraceMode] {k : Nat} (eds : Fmap sym integerType) (tds : Fmap sym (CerbLocation.Loc × tag_definition))
     (cont : Bool → ndM Unit step_kind driver_error
       (mem_constraint CerbMem.IntegerValue) driver_state)
     (v : value) (dst : driver_state) (th : thread_state)
     (hth : dst.core_state0.thread_states = [(0, (none, th))])
     (hexit : startup_exit_call_opt eds tds dst v = none)
     (hrouted : dst.exit_routed = false) :
-    runOne (@process_core_step2 ⟨Nat.succ k⟩ ip₀ sw₀ eds tds false cont (Step_done2 v)) dst =
+    runOne (@process_core_step2 ⟨Nat.succ k⟩ ip₀ tm sw₀ eds tds false cont (Step_done2 v)) dst =
       (NDactive (), { dst with core_state0 :=
         { dst.core_state0 with thread_states :=
             [(0, (none, { th with stack0 := Stack_empty, arena := mk_value_e v }))] } }) := by
@@ -336,17 +336,17 @@ theorem process_done {k : Nat} (eds : Fmap sym integerType) (tds : Fmap sym (Cer
 /-- The scheduler round at counter `fl + 1`, ambient `Nat.succ k`: with the
     loop's result `[Step_done2 v]` for thread 0, the round prepares the
     exit (the arena becomes the value, the stack empties). -/
-theorem driver2_done {k : Nat} (fl : Nat)
+theorem driver2_done [tm : CerbUtils.TraceMode] {k : Nat} (fl : Nat)
     (eds : Fmap sym integerType) (tds : Fmap sym (CerbLocation.Loc × tag_definition))
     (dst dstF : driver_state) (th thF : thread_state) (v : value)
     (hth : dst.core_state0.thread_states = [(0, (none, th))])
-    (hloop : runOne (@drive_nonmemory_steps_aux2_lemFuel ⟨Nat.succ k⟩ ip₀ sw₀ (Nat.succ k) eds tds
-        fmapEmpty [0]) dst =
-      (NDactive (fmapAddBy defaultCompare 0 [Step_done2 v] fmapEmpty), dstF))
+    (hloop : runOne (@drive_nonmemory_steps_aux2_lemFuel ⟨Nat.succ k⟩ ip₀ tm sw₀ (Nat.succ k) eds tds
+        (fmapEmptyBy defaultCompare) [0]) dst =
+      (NDactive (fmapAddBy defaultCompare 0 [Step_done2 v] (fmapEmptyBy defaultCompare)), dstF))
     (hthF : dstF.core_state0.thread_states = [(0, (none, thF))])
     (hexit : startup_exit_call_opt eds tds dstF v = none)
     (hrouted : dstF.exit_routed = false) :
-    runOne (@driver2_lemFuel ⟨Nat.succ k⟩ ip₀ sw₀ (Nat.succ fl) eds tds false) dst =
+    runOne (@driver2_lemFuel ⟨Nat.succ k⟩ ip₀ tm sw₀ (Nat.succ fl) eds tds false) dst =
       (NDactive (), { dstF with core_state0 :=
         { dstF.core_state0 with thread_states :=
             [(0, (none, { thF with stack0 := Stack_empty, arena := mk_value_e v }))] } }) := by
@@ -359,10 +359,10 @@ theorem driver2_done {k : Nat} (fl : Nat)
     rw [hth]
     dsimp only [List.map]
     refine (runOne_bind_active
-      (z := fmapAddBy defaultCompare 0 [Step_done2 v] fmapEmpty)
+      (z := fmapAddBy defaultCompare 0 [Step_done2 v] (fmapEmptyBy defaultCompare))
       (s' := dstF) hloop).trans ?_
     rw [show fmapElements (fmapAddBy defaultCompare (0 : Nat) [Step_done2 v]
-      fmapEmpty) = [((0 : Nat), [Step_done2 v])] from rfl]
+      (fmapEmptyBy defaultCompare)) = [((0 : Nat), [Step_done2 v])] from rfl]
     unfold nd_mapM
     dsimp only [List.map]
     rw [LemLibTheorems.lemListFoldr_eq]
@@ -549,22 +549,23 @@ def setupTail [LemFuel] [CerberusImpl.ImplProfile] [CerbGlobal.Switches] (tid0 :
 
 /-- The state after `driver_globals` (thread 0 spawned; no globals) at top `top` — the memory
     is still the cold `initialMemState top`. -/
-def s₁ [LemFuel] [CerberusImpl.ImplProfile] [CerbGlobal.Switches] (top : Int) (digest : String) : driver_state :=
+def s₁ [LemFuel] [CerberusImpl.ImplProfile] [CerbUtils.TraceMode] [CerbGlobal.Switches] (top : Int) (digest : String) : driver_state :=
   (runOne (driver_globals fmapEmpty fmapEmpty false exemplarFile) (dst₀ 0 top digest)).2
 
 /-- Thread 0 at `driver2`'s entry: `main`'s arena parked, the errno pointer at top `top`, the
-    spawned thread's environment (`[fmapEmpty]`, driver.lem's `driver_spawn_thread`). -/
+    spawned thread's environment. Keep the symbol order in the empty
+    map that `driver_globals` passes to `driver_spawn_thread`. -/
 def thS (top : Int) : thread_state :=
   { arena := mainBody, stack0 := Stack_empty, errno := errnoPtr top,
     current_loc := CerbLocation.other "Driver.drive",
     exec_loc := ELoc_normal [(mainSym, CerbLocation.other "Driver.drive")],
-    env := [fmapEmpty], current_proc_opt := some mainSym }
+    env := [fmapEmptyBy (fun (s1 s2 : sym) => ordCompare s1 s2)], current_proc_opt := some mainSym }
 
 /-- The state at `driver2`'s entry at top `top`, STATED EXPLICITLY (C4): `s₁ top digest` with the
     memory after the errno action and thread 0 updated — `drive_after_setup` CHECKS that the
     generated `drive` reaches exactly this record (its last setup `rfl`), so no hand-built
     state can drift from the pipeline. -/
-def S₁ [LemFuel] [CerberusImpl.ImplProfile] [CerbGlobal.Switches] (top : Int) (digest : String) : driver_state :=
+def S₁ [LemFuel] [CerberusImpl.ImplProfile] [CerbUtils.TraceMode] [CerbGlobal.Switches] (top : Int) (digest : String) : driver_state :=
   { s₁ top digest with
       layout_state := σstore top
       core_state0 := { (s₁ top digest).core_state0 with thread_states := [(0, (none, thS top))] } }
@@ -575,10 +576,10 @@ def S₁ [LemFuel] [CerberusImpl.ImplProfile] [CerbGlobal.Switches] (top : Int) 
     setup bind on a concrete state, at the symbolic fuel — every fuel
     match reduces on `Nat.succ _`), leaving `driver2` at `S₁` as a
     hypothesis. -/
-theorem drive_after_setup (k : Nat) (top : Int) (digest : String) (h : 8 ≤ top) (dstD : driver_state)
-    (hdrv2 : runOne (@driver2 ⟨Nat.succ (Nat.succ k)⟩ ip₀ sw₀ fmapEmpty fmapEmpty false) (@S₁ ⟨Nat.succ (Nat.succ k)⟩ ip₀ sw₀ top digest)
+theorem drive_after_setup [tm : CerbUtils.TraceMode] (k : Nat) (top : Int) (digest : String) (h : 8 ≤ top) (dstD : driver_state)
+    (hdrv2 : runOne (@driver2 ⟨Nat.succ (Nat.succ k)⟩ ip₀ tm sw₀ fmapEmpty fmapEmpty false) (@S₁ ⟨Nat.succ (Nat.succ k)⟩ ip₀ tm sw₀ top digest)
       = (NDactive (), dstD)) :
-    runOne (@drive ⟨Nat.succ (Nat.succ k)⟩ ip₀ sw₀ fmapEmpty fmapEmpty false exemplarFile ["cmdname"])
+    runOne (@drive ⟨Nat.succ (Nat.succ k)⟩ ip₀ tm sw₀ fmapEmpty fmapEmpty false exemplarFile ["cmdname"])
         (@dst₀ ⟨Nat.succ (Nat.succ k)⟩ 0 top digest)
       = (NDactive (@finalize ⟨Nat.succ (Nat.succ k)⟩ ip₀ fmapEmpty fmapEmpty "drive (without concur)" dstD), dstD) := by
   conv => lhs; unfold drive
@@ -605,7 +606,7 @@ theorem drive_after_setup (k : Nat) (top : Int) (digest : String) (h : 8 ≤ top
     (runOne_liftMem_active (errnoAction_active (Nat.succ k) top h))).trans ?_
   -- park main's arena (reaching EXACTLY the explicit `S₁ top digest`); driver2; finalize
   refine (runOne_bind_active (z := ()) (s' := dstD) ?_).trans ?_
-  · refine (runOne_bind_active (z := ()) (s' := @S₁ ⟨Nat.succ (Nat.succ k)⟩ ip₀ sw₀ top digest) rfl).trans ?_
+  · refine (runOne_bind_active (z := ()) (s' := @S₁ ⟨Nat.succ (Nat.succ k)⟩ ip₀ tm sw₀ top digest) rfl).trans ?_
     exact hdrv2
   · -- the dead `if using_concurrency` arm is rewritten away first (as at the scheduler-mode
     -- test above): 4.35.0's `refine` no longer unifies the bind lemma through the `ite`
@@ -616,21 +617,21 @@ theorem drive_after_setup (k : Nat) (top : Int) (digest : String) (h : 8 ≤ top
 
 /-- The round on `S₁` at ANY ambient fuel ≥ 2: PROGRAM-DONE in one round
     (consumer shape `driver2_done`); the successor state is explicit. -/
-theorem round_done (k : Nat) (top : Int) (digest : String) :
+theorem round_done [tm : CerbUtils.TraceMode] (k : Nat) (top : Int) (digest : String) :
     ∃ (thF : thread_state),
-      runOne (@driver2 ⟨Nat.succ (Nat.succ k)⟩ ip₀ sw₀ fmapEmpty fmapEmpty false) (@S₁ ⟨Nat.succ (Nat.succ k)⟩ ip₀ sw₀ top digest) =
-        (NDactive (), { @S₁ ⟨Nat.succ (Nat.succ k)⟩ ip₀ sw₀ top digest with core_state0 :=
-          { (@S₁ ⟨Nat.succ (Nat.succ k)⟩ ip₀ sw₀ top digest).core_state0 with thread_states :=
+      runOne (@driver2 ⟨Nat.succ (Nat.succ k)⟩ ip₀ tm sw₀ fmapEmpty fmapEmpty false) (@S₁ ⟨Nat.succ (Nat.succ k)⟩ ip₀ tm sw₀ top digest) =
+        (NDactive (), { @S₁ ⟨Nat.succ (Nat.succ k)⟩ ip₀ tm sw₀ top digest with core_state0 :=
+          { (@S₁ ⟨Nat.succ (Nat.succ k)⟩ ip₀ tm sw₀ top digest).core_state0 with thread_states :=
             [(0, (none, { thF with stack0 := Stack_empty, arena := mk_value_e fortyTwo }))] } }) := by
   refine ⟨_, driver2_done (Nat.succ k) fmapEmpty fmapEmpty _ _ _ _ fortyTwo rfl
-    (loop_step_done k fmapEmpty fmapEmpty fmapEmpty rfl rfl) rfl rfl rfl⟩
+    (loop_step_done k fmapEmpty fmapEmpty (fmapEmptyBy defaultCompare) rfl rfl) rfl rfl rfl⟩
 
 /-- THE ∀-FUEL, ∀-TOP EXEMPLAR (the consumer's §6 shape), by the symbolic route:
     fuel 0 and 1 kill (the runner leaf; the first memory operation), every
     fuel ≥ 2 delivers `Specified(42)` in one round — at EVERY address-space top
     with room for the setup's errno object (`8 ≤ top`; below it the run is the
     out-of-memory kill before `main`, not covered by this statement). -/
-theorem exemplar_certified_shipped_forall (fuel : Nat) (top : Int) (digest : String) (h : 8 ≤ top) :
+theorem exemplar_certified_shipped_forall [CerbUtils.TraceMode] (fuel : Nat) (top : Int) (digest : String) (h : 8 ≤ top) :
     ∀ o ∈ run fuel top digest,
       (∃ st, o.1 = Killed st CerbND.fuelExhaustedKill) ∨ (∃ r, o.1 = Active r ∧ post r o.2.2) := by
   cases fuel with
@@ -653,7 +654,7 @@ theorem exemplar_certified_shipped_forall (fuel : Nat) (top : Int) (digest : Str
 end FuelExemplar
 
 def main : IO UInt32 := do
-  IO.println "FuelExemplar: exemplar_certified_shipped_forall (∀ fuel, ∀ address-space top ≥ 8, ∀ digest over the shipped `@drive ⟨fuel⟩ ip₀ sw₀` from `initial_driver_state _ top digest`; the consumer's §6 shape, symbolic round library + the symbolic errno lemma) — kernel-checked at compile time"
+  IO.println "FuelExemplar: exemplar_certified_shipped_forall (∀ fuel, ∀ address-space top ≥ 8, ∀ digest, ∀ trace policy over the shipped `@drive ⟨fuel⟩ ip₀ tm sw₀` from `initial_driver_state _ top digest`; the consumer's §6 shape, symbolic round library + the symbolic errno lemma) — kernel-checked at compile time"
   IO.println "FuelExemplar: exemplar_certified_shipped_zero (fuel 0 → the runner's distinguished kill) — kernel-checked at compile time"
   IO.println "FuelExemplar: exemplar_killed_at_one (fuel 1 → the kill at the first memory operation; fuels ≥ 2 deliver Specified(42)) — kernel-checked at compile time"
   return 0

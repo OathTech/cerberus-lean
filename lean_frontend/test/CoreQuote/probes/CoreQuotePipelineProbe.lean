@@ -10,7 +10,7 @@ def unwrap {α : Type} : Except String α → IO α
 
 def run (fuel : Nat) (top : Int) (mode : String) : IO Unit := do
   IO.Process.setCurrentDir ".."
-  let runtime := (← IO.currentDir).toString ++ "/_build/install/default/lib/cerberus-lib/runtime"
+  let runtime := "_build/install/default/lib/cerberus-lib/runtime"
   let stdPath := runtime ++ "/libcore/std.core"
   let std ← unwrap (CoreParser.parseStdFile stdPath (← IO.FS.readFile stdPath))
   let (names, stdFuns) := loadCoreStdlib std
@@ -34,12 +34,12 @@ def run (fuel : Nat) (top : Int) (mode : String) : IO Unit := do
     | "libc" => do
       let paths := ((← IO.FS.readFile ".tmp/core-quote-d1/libc-json-paths.txt").splitOn "\n").filter (· != "")
       unless paths.length == 12 do throw (IO.userError "expected twelve metadata TUs")
-      let .ok (libc, _) ← @loadLibc ⟨fuel⟩ CerberusImpl.defaultImpl ⟨[]⟩ runtime false 0 top
+      let .ok (libc, _) ← @loadLibc ⟨fuel⟩ CerberusImpl.defaultImpl ⟨[]⟩ runtime false true 0 top
           (names, stdFuns, impl) names stdFuns impl "tests/libc/libc.core" paths
         | throw (IO.userError "loadLibc failed")
       pure (libc, CerbQuote.libcProvenance libc, "LibcQuoted.lean")
     | _ => throw (IO.userError "CERB_QUOTE_PROBE must be fixture or libc")
-  let source ← match CerbQuote.moduleSource [] provenance (convert_file f) with
+  let source ← match CerbQuote.moduleSource [] provenance f with
     | .ok s => pure s
     | .error e => throw (IO.userError e.message)
   IO.FS.writeFile (".tmp/core-quote-d1/" ++ output) source

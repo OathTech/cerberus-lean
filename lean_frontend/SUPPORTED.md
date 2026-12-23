@@ -1,8 +1,12 @@
 # Supported profile and announcement scope
 
-**Merge-base bump stage 1, 2026-10-30:** upstream base `c3ff8c53f05982745f9b3a10b3d05442e214bcb5` (was `b9aeedcb4dd438763b0eef7f95ac19e93875d7de`), Lem `e6d8db5680962f49060257d6c2bcb13c284b910f`; the entry-point and Core-text changes are in `docs/2026-10-29_merge-base-bump-stage1-record.md` and the two consumer notes of 2026-10-30. Checked 2026-09-25 against Cerberus `bb487dda7c56981e76d67f53ae16e874cfe5ed61`
-and Lem `67ec5de70e02e280bb348a4ba826696b76116732` (the Lem pin has since moved to `2d3a492758cb23dc4e417f2961983d25b36ce130` by functional re-pins (via `77ad4fa` and `4e70bb5`, both merged; the pin `2d3a492` was on `mdd/lean-backend` since the 2026-10-07 re-pin, landing note `47348c07e`; the pin `e6d8db5680962f49060257d6c2bcb13c284b910f` was the Lean 4.35.0 move of 2026-10-26, [re-pin record](docs/2026-10-25_lean-4.35-cerberus-record.md), both generated trees byte-identical under it; the current pin `2220010bc25f0c5682d8200f016e786ee66d65c6` is the 2026-11-10 re-pin to lem TODO 54 (unreferenced binders emitted `_name`, inert `termination_by` clauses dropped), [re-pin record](docs/2026-11-10_todo54-repin-record.md), generated OCaml byte-identical and the generated Lean changed in those shapes only), generated OCaml byte-identical at each: [re-pin record](docs/2026-10-04_lem-repin-4e70bb5-record.md), [PNVI S1 record](docs/2026-10-05_pnvi-s1-switch-parameter-record.md)). The exact rerun set and
-remaining publication checks are in [the follow-up record](docs/2026-09-25_public-readiness-followup.md).
+The upstream base is `c3ff8c53f05982745f9b3a10b3d05442e214bcb5`.
+The compiler and LemLib use [the same revision](docs/2026-12-23_consumer-note-lem.md),
+`8ef02fafaaf542502133eafd9129ec00ca01df48`. See the
+[merge-base record](docs/2026-10-29_merge-base-bump-stage1-record.md),
+[previous Lem update](docs/2026-11-10_todo54-repin-record.md) and
+[public readiness follow-up](docs/2026-09-25_public-readiness-followup.md).
+
 Earlier baseline inventories at Cerberus `e9f9d049f` and MUST cleanup gates
 remain in [the remediation record](docs/2026-09-24_public-readiness-remediation.md)
 and [the closure record](docs/2026-09-24_public-readiness-closure.md).
@@ -38,10 +42,21 @@ The whole switch set `--switches=inner_arg_temps` selects the matching
 standard runtime and callee-allocated argument temporaries, including for
 `main`. Use the matching `libc_inner_arg_temps.core` for execution and
 quotation. `--call` under the switch and combinations with PNVI are refused.
+Named calls require a non-variadic definition with integer parameters
+and a `signed int` result. This restriction also applies to `runLinked`.
 The printer rejects argument-value spelling collisions; the loader rejects
 body binders that reuse parameter names in every dump, including Normal.
 This can conservatively refuse legal block-local shadowing; it is a
 speedbump against known transport failures, not a fidelity proof.
+
+The [atomic conversion rules](CONTRACT.md) include fixed parameters
+and function returns. A direct lvalue array keeps the qualifiers of
+its atomic elements. The checker refuses decay of qualified nested
+arrays or arrays of aggregates containing atomic subobjects, and decay
+of temporary arrays with such elements. Some valid reads are refused
+because the intermediate type cannot guarantee the qualifiers survive.
+The checker also refuses a conditional between two pointers to arrays
+whose element qualifiers differ in the model.
 
 Tier A row 15 compares complete ordered engine sequences exactly within
 each mode. Its oracle-only cross-mode sanity check compares sets of

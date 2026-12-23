@@ -35,13 +35,16 @@ def original [LemFuel] [CerberusImpl.ImplProfile] [CerbGlobal.Switches] (mode : 
     -- order and supply threading, including the library's consumed supply.
     files := [f]
     supply := next
+  -- backend/driver/main.ml prelude removes the proxy only when translating
+  -- user TUs linked with libc. Metadata and constant mini-runs keep it.
+  let userNames := if mode == "linked" then fmapDeleteBy defaultCompare "printf" names else names
   for path in inputs do
     let (digest, tu, paths, lexing) ← unwrap (CabsImport.parseJsonWithAllLabels (← IO.FS.readFile path))
     refuseNonPortableLabels path paths lexing   -- the quoting driver's admission (Q2, P1-1)
     refuseLibraryLocations runtime path paths
     let _ ← (CerberusFresh.setDigestIO digest : BaseIO Unit)
     let .ok (f, next) ← frontendTU true supply defaultAddressSpaceTop
-        (names, stdFuns, impl) names stdFuns impl tu
+        (names, stdFuns, impl) userNames stdFuns impl tu
       | throw (IO.userError s!"Core quote test: frontend failed: {path}")
     files := f :: files
     supply := next

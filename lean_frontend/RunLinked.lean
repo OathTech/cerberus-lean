@@ -194,24 +194,14 @@ def printUndefinedLine (ub : String) (stderr : String) (loc : String) : IO Unit 
   let out ← IO.getStdout
   out.write ("Undefined {ub: \"".toUTF8 ++ payload ++ s!"\", stderr: \"{stderr}\", loc: \"{loc}\"}\n".toUTF8)
 
-/-- Convert and execute a linked, elaborated Core file using the CLI's output
-    and exit conventions. Use the same profile, switches and address-space top
-    as elaboration. Pass its remaining fresh supply and the run digest.
-    A call entry takes integer arguments. Otherwise the program starts at main
-    with "cmdname" prepended to progArgs.
-
-    Clients must validate inputs before linking. In particular, apply
-    Main.refuseLibraryLocations or its equivalent at Cabs import, when the
-    runtime root and original source paths are still available.
-
-    This is a process entry point. Admission refusals write to stderr and exit
-    2. Launch with LEAN_ABORT_ON_PANIC=1. In batch mode all UB payloads are
-    checked before the first verdict or node label is emitted. -/
-def runLinked [LemFuel] [CerberusImpl.ImplProfile] [CerbGlobal.Switches]
+/-- Execution with an explicit choice of event history. See `runLinked`
+    for the caller's obligations. The CLI selects `cliTrace`. -/
+def RunLinked.withTraceMode [LemFuel] [CerberusImpl.ImplProfile] [CerbGlobal.Switches]
+    (traceMode : CerbUtils.TraceMode)
     (batch firstTrace : Bool) (addressSpaceTop : Int)
     (callFn : Option (String × List Int)) (traceNodes : Bool)
-    (progArgs : List String) (supply : Nat) (digest : String) (coreFile : file Unit) :
-    IO UInt8 := do
+    (progArgs : List String) (supply : Nat) (digest : String) (coreFile : file Unit) : IO UInt8 := do
+  letI : CerbUtils.TraceMode := traceMode
   RunLinked.requireAbortOnPanic
   let switches := CerbGlobal.Switches.switches
   match switches with
@@ -361,3 +351,26 @@ def runLinked [LemFuel] [CerberusImpl.ImplProfile] [CerbGlobal.Switches]
           | .DErr_concurrency s => IO.println s!"  result: Killed (concurrency: {s})"
           | .DErr_other s => IO.println s!"  result: Killed (other: {s})"
     return 0
+
+/-- Convert and execute a linked, elaborated Core file using the CLI's output
+    and exit conventions. Use the same profile, switches and address-space top
+    as elaboration. Pass its remaining fresh supply and the run digest.
+    A named call requires the normal calling convention, a non-variadic
+    definition with integer parameters and a signed int return type, and
+    one integer per parameter. Unsupported signatures are driver errors.
+    Without a named call, execution starts at main with "cmdname" prepended
+    to progArgs.
+
+    Clients must validate inputs before linking. In particular, apply
+    Main.refuseLibraryLocations or its equivalent at Cabs import, when the
+    runtime root and original source paths are still available.
+
+    This is a process entry point. Admission refusals write to stderr and exit
+    2. Launch with LEAN_ABORT_ON_PANIC=1. In batch mode all UB payloads are
+    checked before the first verdict or node label is emitted. -/
+def runLinked [LemFuel] [CerberusImpl.ImplProfile] [CerbGlobal.Switches]
+    (batch firstTrace : Bool) (addressSpaceTop : Int)
+    (callFn : Option (String × List Int)) (traceNodes : Bool)
+    (progArgs : List String) (supply : Nat) (digest : String) (coreFile : file Unit) : IO UInt8 :=
+  RunLinked.withTraceMode CerbUtils.libraryTrace batch firstTrace addressSpaceTop callFn
+    traceNodes progArgs supply digest coreFile

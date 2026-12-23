@@ -100,7 +100,7 @@ moreLeanArgs = ["-DautoImplicit=false", "-DwarningAsError=true"]
 [[require]]
 name = "LemLib"
 git = "https://github.com/OathTech/lem-lean"
-rev = "2220010bc25f0c5682d8200f016e786ee66d65c6"
+rev = "8ef02fafaaf542502133eafd9129ec00ca01df48"
 subDir = "lean-lib"
 
 [[lean_lib]]
@@ -161,6 +161,7 @@ roots = [
   "Implementation", "Implementation_auxiliary",
   "Lean_switches", "Lean_switches_auxiliary",
   "Lean_impl_profile", "Lean_impl_profile_auxiliary",
+  "Lean_trace_mode", "Lean_trace_mode_auxiliary",
   "IntegerImpl", "IntegerImpl_auxiliary",
   "IntegerType", "IntegerType_auxiliary",
   "Linux", "Linux_auxiliary",

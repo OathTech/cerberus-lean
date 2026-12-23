@@ -652,9 +652,9 @@ def frontendTU [LemFuel] [CerberusImpl.ImplProfile] [CerbGlobal.Switches] (quiet
   -- elaboration, mirroring the oracle's empty Tags global there
   -- (pipeline.ml:253 resets before translate; the union-arm asymmetry
   -- is GONE since the merge-base bump stage 1 M6c — the fork carries
-  -- 736690a65's alignof line and CerbMem.offsetofIval passes the explicit
-  -- map twice, so offsetof-union-member is MATCH; the empty reader value
-  -- here is still the oracle's). The mini-run's own extent still sees the translated
+  -- 736690a65's alignof line). CerbMem.offsetofIval reads enum definitions
+  -- and uses its explicit map for all tag lookups, including union layout.
+  -- The mini-run's own extent still sees the translated
   -- definitions via the reader_seed run_const_expr_driver.
   -- Program-data parameters E-A (2026-09-20): `enum_definitions` is the
   -- FIRST reader (sorted order: enum_definitions, tagDefs). At the desugar
@@ -706,6 +706,11 @@ def frontendTU [LemFuel] [CerberusImpl.ImplProfile] [CerbGlobal.Switches] (quiet
         (annotate_program enumDefs fmapEmpty ailInput)) : BaseIO _)
     match tyRes with
     | .Exception (loc, cause) =>
+      if let .AIL_TYPING (.TError_NotYetSupported reason) := cause then
+        let msg := s!"{CerbLocation.stringFromLocation loc} {reason}"
+        if quiet then IO.println s!"Error \{msg: {repr msg}}"
+        else IO.println s!"  typechecking failed at {msg}"
+        return .error 1
       if quiet then
         -- OCaml parity: typing-level UB gets a batch Undefined line (main.ml runM)
         match cause with
@@ -1092,6 +1097,15 @@ def loadLibc [LemFuel] [CerberusImpl.ImplProfile] [CerbGlobal.Switches] (runtime
   }, supply)
 
 
+/-- Compare the directory entries that rename will replace. Resolve the
+    parent, since the destination need not exist and a final symlink is
+    itself replaced. A lexical path comparison misses directory aliases. -/
+private def quoteDestination (path : System.FilePath) : IO System.FilePath := do
+  let some name := path.fileName
+    | throw (IO.userError s!"expected an output file name in {path}")
+  let dir ← IO.FS.realPath (path.parent.getD ".")
+  return dir / name
+
 /-- Publish a fully rendered module by same-directory rename. A failed write
     leaves the destination untouched; scratch creation is exclusive. -/
 private def writeQuoteModule (output source : String) : IO (Except String Unit) := do
@@ -1221,7 +1235,7 @@ def runPipeline [LemFuel] [CerberusImpl.ImplProfile] [CerbGlobal.Switches] (runt
   -- handed to Core_linking.link, mirroring the oracle's link order.
   let mut coreFiles : List (file Unit) := []
   let mut origins : List CerbQuote.Provenance := []
-  let mut convertedLibc : Option (CerbQuote.Provenance × file core_run_annotation) := none
+  let mut libcToQuote : Option (CerbQuote.Provenance × file Unit) := none
   -- Effect-retirement C1 (S1 ruling [USER 2026-08-31]): the ONE
   -- fresh-symbol stream, seeded here and threaded through every phase
   -- (per-TU desugar + const-expr mini-runs + elaboration) and into the
@@ -1236,7 +1250,7 @@ def runPipeline [LemFuel] [CerberusImpl.ImplProfile] [CerbGlobal.Switches] (runt
       let origin := CerbQuote.libcProvenance libcFile
       coreFiles := [libcFile]
       origins := [origin]
-      if quoteLibc.isSome then convertedLibc := some (origin, convert_file libcFile)
+      if quoteLibc.isSome then libcToQuote := some (origin, libcFile)
       supply := supply'
   | none => pure ()
   for (digest, tunit) in tunits do
@@ -1312,13 +1326,12 @@ def runPipeline [LemFuel] [CerberusImpl.ImplProfile] [CerbGlobal.Switches] (runt
       return 0
 
     if quoting then
-      let runFile := convert_file coreFile
       -- Render all requested values before publishing any module. In particular,
       -- a refusal in the final file cannot leave an earlier library output.
       let mut modules : List (String × String) := []
       if let some output := quoteLibc then
-        let some (origin, library) := convertedLibc
-          | return (← quoteError "libc: no converted library was loaded")
+        let some (origin, library) := libcToQuote
+          | return (← quoteError "libc: no library was loaded")
         let source ← match CerbQuote.moduleSource CerbGlobal.Switches.switches origin library with
           | .ok source => pure source
           | .error e => return (← quoteError s!"libc: {e.message}")
@@ -1327,7 +1340,7 @@ def runPipeline [LemFuel] [CerberusImpl.ImplProfile] [CerbGlobal.Switches] (runt
         let origin ← match CerbQuote.linkedProvenance origins coreFile with
           | .ok origin => pure origin
           | .error e => return (← quoteError e.message)
-        let source ← match CerbQuote.moduleSource CerbGlobal.Switches.switches origin runFile with
+        let source ← match CerbQuote.moduleSource CerbGlobal.Switches.switches origin coreFile with
           | .ok source => pure source
           | .error e => return (← quoteError e.message)
         modules := modules ++ [(output, source)]
@@ -1336,7 +1349,10 @@ def runPipeline [LemFuel] [CerberusImpl.ImplProfile] [CerbGlobal.Switches] (runt
         | .ok () => pure ()
         | .error e => return (← quoteError e)
       return 0
-    runLinked batch firstTrace addressSpaceTop callFn traceNodes progArgs supply (runDigest tunits) coreFile
+    -- ND labels (--trace-nodes) come from runND1Trace. Only the unused
+    -- driver_state.trace history is disabled for CLI execution.
+    RunLinked.withTraceMode CerbUtils.cliTrace batch firstTrace addressSpaceTop callFn
+      traceNodes progArgs supply (runDigest tunits) coreFile
 
 /-! ## Entry point -/
 
@@ -1824,7 +1840,15 @@ def main (args : List String) : IO Unit := do
     IO.eprintln "cerberus-lean: --quote-libc requires --libc and its --libc-tu metadata"
     IO.Process.exit 1
   if let (some program, some library) := (quoteCore, quoteLibc) then
-    if (System.FilePath.mk program).normalize == (System.FilePath.mk library).normalize then
+    let distinct ← try
+        let p ← quoteDestination program
+        let l ← quoteDestination library
+        pure (p != l)
+      catch e =>
+        CerbStop.exitRefusals (driverRefusal .cli (some "--quote-core/--quote-libc")
+          s!"cerberus-lean: refused — cannot resolve Core quotation outputs: {e}"
+          ⟨"Core quotation admission for this option combination", by decide⟩)
+    if !distinct then
       CerbStop.exitRefusals (driverRefusal .cli (some "--quote-core/--quote-libc")
         "cerberus-lean: refused — --quote-core and --quote-libc require distinct output paths"
         ⟨"Core quotation admission for this option combination", by decide⟩)

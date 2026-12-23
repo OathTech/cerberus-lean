@@ -332,7 +332,7 @@ declare lean target_rep function offsetof_ival = `CerbMem.offsetofIval`
    the generated call site — if one is missing). C2 converts the
    data-bounded ones to `fuel_measure`. *)
 declare {lean} fuel_consumer val offsetof_ival
-declare {lean} reader_consumer val offsetof_ival
+declare {lean} reader_consumer val offsetof_ival = [Implementation.enum_definitions]
 declare ocaml target_rep function bitwise_complement_ival = `Impl_mem.bitwise_complement_ival`
 declare lean target_rep function bitwise_complement_ival = `CerbMem.bitwiseComplementIval`
 declare ocaml target_rep function bitwise_and_ival = `Impl_mem.bitwise_and_ival`

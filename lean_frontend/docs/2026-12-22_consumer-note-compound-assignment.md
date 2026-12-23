@@ -7,6 +7,12 @@ left operand has no syntactic side effect. This applies to every `op=`
 and the prefix forms of `++` and `--`. The [shift promotion change](2026-12-21_consumer-note-compound-shifts.md)
 still applies when translation succeeds.
 
+**2026-12-23 extension.** A sibling initializer that may read or write
+the destination can also stop a fixed-address update, as in
+`int r[] = {x += 1, x};`. The [initializer check](upstream-tray/107-initializer-list-order.md)
+also applies when there is no compound update. For the simultaneous
+type and quotation changes, see the [Lem migration](2026-12-23_consumer-note-lem.md).
+
 ## Which programs can stop?
 
 | Example | Why it can stop |

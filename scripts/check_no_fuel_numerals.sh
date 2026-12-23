@@ -169,43 +169,70 @@ ALLOW_W2=(
   'reconstructValue_lemFuel (CerbTagsWf.envBound ambient ty) enumDefs ambient unionmap funptrmap addr ty bytes'
 )
 
-scan_files() {  # <repo root>
+scan_files() (
+  set -o pipefail
   local r="$1" lf="$1/lean_frontend"
-  { ls "$lf"/*.lean 2>/dev/null
-    ls "$lf"/generated/*.lean 2>/dev/null
-    find "$lf/test" "$lf/speclab" "$r/tests" -name '*.lean' -not -path '*/.lake/*' 2>/dev/null
+  { printf '%s\n' "$lf"/*.lean "$lf"/generated/*.lean &&
+    find "$lf/test" "$lf/speclab" "$r/tests" -name '*.lean' -not -path '*/.lake/*'
   } | LC_ALL=C sort
-}
+)
 
-strip_comments() { # file -> rows "<file>:<lineno>: <code-without-comments>"
+# A separate buffer and line counter per file keep the comment boundaries
+# unchanged while one process handles the full list.
+strip_comments() {
   perl -e '
-    my $f = shift; open(my $fh, "<", $f) or die; local $/; my $t = <$fh>;
-    $t =~ s{/-.*?-/}{ join("", map { "\n" } 1..(() = $& =~ /\n/g)) }gse;   # keep line count
-    my $n = 0; for my $l (split /\n/, $t, -1) { $n++; $l =~ s/--.*$//; print "$f:$n: $l\n" if $l =~ /\S/; }
-  ' "$1"
+    for my $f (@ARGV) {
+      open(my $fh, "<", $f) or die "$f: $!";
+      local $/;
+      my $t = <$fh>;
+      die "$f: $!" if !defined($t) && $!;
+      close($fh) or die "$f: $!";
+      $t =~ s{/-.*?-/}{ join("", map { "\n" } 1..(() = $& =~ /\n/g)) }gse;
+      my $n = 0;
+      for my $l (split /\n/, $t, -1) {
+        $n++; $l =~ s/--.*$//;
+        print "$f:$n: $l\n" if $l =~ /\S/;
+      }
+    }
+    close(STDOUT) or die "writing scan rows: $!";
+  ' "$@"
 }
 
-run_gate() {  # <repo root>; prints verdict lines; returns 0/1
-  local r="$1"
-  local files n rows status=0
-  files=$(scan_files "$r")
-  n=$(echo "$files" | grep -c .)
+# grep returns 1 for an empty selection. A read or regex error must fail a scan.
+scan_grep() {
+  local rc=0
+  grep "$@" || rc=$?
+  [[ $rc -le 1 ]] || { echo "check_no_fuel_numerals: grep failed ($rc)" >&2; return "$rc"; }
+}
+
+run_gate() (
+  set -o pipefail
+  local r="$1" files n work status=0
+  files=$(scan_files "$r") || return 1
+  local -a sources
+  mapfile -t sources <<<"$files"
+  n=${#sources[@]}
   if [[ "$n" -lt "$MIN_FILES" ]]; then echo "check_no_fuel_numerals: FAIL (vacuous): only $n files to scan (< $MIN_FILES) — regenerate lean_frontend/generated first"; return 1; fi
-  if ! echo "$files" | xargs grep -l '_lemFuel' > /dev/null 2>&1; then echo "check_no_fuel_numerals: FAIL (vacuous): no fuel worker (_lemFuel) in the scanned files"; return 1; fi
-  if ! echo "$files" | xargs grep -l 'lastAddress' > /dev/null 2>&1; then echo "check_no_fuel_numerals: FAIL (vacuous): no MemState.lastAddress field in the scanned files (CerbMem.lean missing from the scan set)"; return 1; fi
-  if ! echo "$files" | xargs grep -l '^class Switches' > /dev/null 2>&1; then echo "check_no_fuel_numerals: FAIL (vacuous): no \`class Switches\` in the scanned files (CerbGlobal.lean missing from the scan set)"; return 1; fi
-  rows=$(for f in $files; do strip_comments "$f"; done)
+  if ! grep -l '_lemFuel' "${sources[@]}" > /dev/null; then echo "check_no_fuel_numerals: FAIL (vacuous): no fuel worker (_lemFuel) in the scanned files"; return 1; fi
+  if ! grep -l 'lastAddress' "${sources[@]}" > /dev/null; then echo "check_no_fuel_numerals: FAIL (vacuous): no MemState.lastAddress field in the scanned files (CerbMem.lean missing from the scan set)"; return 1; fi
+  if ! grep -l '^class Switches' "${sources[@]}" > /dev/null; then echo "check_no_fuel_numerals: FAIL (vacuous): no \`class Switches\` in the scanned files (CerbGlobal.lean missing from the scan set)"; return 1; fi
+  # Re-expanding a multi-megabyte string in Bash for each pattern dominates
+  # this check. Share one read-only copy of each intermediate selection.
+  work=$(mktemp -d "${TMPDIR:-/tmp}/nofuel-rows.XXXXXX") || return 1
+  trap 'rm -rf -- "$work"' EXIT
+  local rows="$work/rows" filtered="$work/filtered" w2rows="$work/w2" w3rows="$work/w3"
+  strip_comments "${sources[@]}" > "$rows" || return 1
   # drop the allowlisted Main.lean lines (exact trimmed content, Main.lean only —
   # the hand-written file AND its generated/ copy)
   local allowed_re=''
   for a in "${ALLOW_MAIN[@]}"; do
-    local esc; esc=$(printf '%s' "$a" | sed -e 's/[][\.*^$/|(){}+?]/\\&/g')
+    local esc; esc=$(printf '%s' "$a" | sed -e 's/[][\.*^$/|(){}+?]/\\&/g') || return 1
     allowed_re+="${allowed_re:+|}^[^:]*/Main\.lean:[0-9]+:[[:space:]]*${esc}[[:space:]]*\$"
   done
-  local filtered; filtered=$(echo "$rows" | grep -Ev "$allowed_re")
-  local allowed_hits; allowed_hits=$(echo "$rows" | grep -Ec "$allowed_re")
+  scan_grep -Ev "$allowed_re" "$rows" > "$filtered" || return 1
+  local allowed_hits; allowed_hits=$(scan_grep -Ec "$allowed_re" "$rows") || return 1
   report() { # label pattern
-    local hits; hits=$(echo "$filtered" | grep -E "$2")
+    local hits; hits=$(scan_grep -E "$2" "$filtered") || exit 1
     if [[ -n "$hits" ]]; then echo "check_no_fuel_numerals: FAIL ($1): forbidden shape found:"; echo "$hits" | head -20; status=1; fi
   }
   report F1 'lemDefaultFuel|driverFuel|ndDefaultFuel'
@@ -234,35 +261,41 @@ run_gate() {  # <repo root>; prints verdict lines; returns 0/1
   report W1 '(^|[^A-Za-z0-9_.])instance\b[^:]*:[^=]*\bSwitches\b'
   # W3: the same for the implementation profile class (impl-profile S1; see W3 SCOPE)
   # (same line; the attribute form on the profile values; a header broken across lines)
-  local w3rows; w3rows=$(echo "$filtered" | grep -Ev '^[^:]*/CerberusImpl\.lean:[0-9]+:[[:space:]]*deriving instance DecidableEq for ImplProfile[[:space:]]*$')
-  local w3hits; w3hits=$(echo "$w3rows" | grep -E '(^|[^A-Za-z0-9_.])instance\b.*\bImplProfile\b|attribute[[:space:]]*\[[^]]*\binstance\b[^]]*\].*\b(defaultImpl|hafniumImpl)\b')
-  local w3multi; w3multi=$(echo "$w3rows" | perl -ne '
+  scan_grep -Ev '^[^:]*/CerberusImpl\.lean:[0-9]+:[[:space:]]*deriving instance DecidableEq for ImplProfile[[:space:]]*$' "$filtered" > "$w3rows" || return 1
+  local w3hits; w3hits=$(scan_grep -E '(^|[^A-Za-z0-9_.])instance\b.*\bImplProfile\b|attribute[[:space:]]*\[[^]]*\binstance\b[^]]*\].*\b(defaultImpl|hafniumImpl)\b' "$w3rows") || return 1
+  local w3multi; w3multi=$(perl -ne '
+    use warnings FATAL => "io";
     if (/^([^:]*):(\d+):(.*)$/) { my ($f, $n, $l) = ($1, $2, $3);
       if (defined $pf && $pf eq $f && $n <= $pn + 3 && $l =~ /^\s/) {
         if ($l =~ /^([^=]*)\bImplProfile\b/ && $1 !~ /:=/) { print "$pf:$pn: $pl  [...]  $n: $l\n"; undef $pf; }
         elsif ($l =~ /:=|\bwhere\b/) { undef $pf; }
       } else { undef $pf; }
       if ($l =~ /(^|[^A-Za-z0-9_.])instance\b/ && $l !~ /ImplProfile|:=|\bwhere\b/) { ($pf, $pn, $pl) = ($f, $n, $l); }
-    }')
+    }' < "$w3rows") || return 1
   if [[ -n "$w3hits$w3multi" ]]; then echo "check_no_fuel_numerals: FAIL (W3): forbidden shape found:"; { echo "$w3hits"; echo "$w3multi"; } | grep . | head -20; status=1; fi
   # W2: the default-pinned reconstruct wrappers named in production text (PNVI arc S2; a
   # plain-text speedbump, see the header's W2 SCOPE). Rows of the seams and the generated
   # tree only, proof carriers excluded, string literals blanked.
-  local w2rows; w2rows=$(echo "$rows" | grep -E '^[^:]*/lean_frontend/(generated/)?[^/:]+\.lean:' | grep -Ev '(_lemMeasureProofs|/CerbMemDefaultFacts)\.lean:' | perl -pe 's/"(?:[^"\\]|\\.)*"/""/g')
+  # Every W2 pattern below contains the same literal. Blanking strings
+  # leaves both quotes in place, so it cannot create that literal.
+  scan_grep -F 'reconstructValue' "$rows" |
+    scan_grep -E '^[^:]*/lean_frontend/(generated/)?[^/:]+\.lean:' |
+    scan_grep -Ev '(_lemMeasureProofs|/CerbMemDefaultFacts)\.lean:' |
+    perl -pe 'use warnings FATAL => "io"; s/"(?:[^"\\]|\\.)*"/""/g' > "$w2rows" || return 1
   local w2allowed_re=''
   for a in "${ALLOW_W2[@]}"; do
-    local esc2; esc2=$(printf '%s' "$a" | sed -e 's/[][\.*^$/|(){}+?]/\\&/g')
+    local esc2; esc2=$(printf '%s' "$a" | sed -e 's/[][\.*^$/|(){}+?]/\\&/g') || return 1
     w2allowed_re+="${w2allowed_re:+|}^[^:]*/CerbMem\.lean:[0-9]+:[[:space:]]*${esc2}[[:space:]]*\$"
   done
-  local w2allowed_hits; w2allowed_hits=$(echo "$w2rows" | grep -Ec "$w2allowed_re")
+  local w2allowed_hits; w2allowed_hits=$(scan_grep -Ec "$w2allowed_re" "$w2rows") || return 1
   if [[ "$w2allowed_hits" -lt 1 ]]; then echo "check_no_fuel_numerals: FAIL (vacuous): no W2-allowlisted reconstructValue wrapper line seen (CerbMem.lean missing from the scan set, or the wrappers were rewritten — update ALLOW_W2)"; status=1; fi
-  local w2hits; w2hits=$(echo "$w2rows" | grep -Ev "$w2allowed_re" | grep -E "(^|[^A-Za-z0-9_'])reconstructValue(_lemFuel)?([^A-Za-z0-9_'!?]|\$)")
+  local w2hits; w2hits=$(scan_grep -Ev "$w2allowed_re" "$w2rows" | scan_grep -E "(^|[^A-Za-z0-9_'])reconstructValue(_lemFuel)?([^A-Za-z0-9_'!?]|\$)") || return 1
   if [[ -n "$w2hits" ]]; then echo "check_no_fuel_numerals: FAIL (W2): forbidden shape found:"; echo "$w2hits" | head -20; status=1; fi
   if [[ $status -eq 0 ]]; then
     echo "check_no_fuel_numerals: OK ($n files scanned comment-stripped; no lemDefaultFuel/driverFuel/ndDefaultFuel, no LemFuel instance, no literal fuel (F1-F6), no address-space-top literal (A1-A3), no switch-set instance declaration (W1), no implementation-profile instance declaration (W3), no production call of the default-pinned reconstructValue wrappers (W2); allowed Main.lean sites seen: $allowed_hits of $((2 * ${#ALLOW_MAIN[@]})) (hand-written + generated copy); W2 wrapper lines seen: $w2allowed_hits of $((2 * ${#ALLOW_W2[@]})))"
   fi
   return $status
-}
+)
 
 if [[ "${1:-}" == "--selftest" ]]; then
   echo "check_no_fuel_numerals: SELFTEST — planting F1-F6, A1-A3, W1, W3 and W2 into a scratch copy of the scan set (loud plant banner; nothing in the tree is touched)"
@@ -270,14 +303,16 @@ if [[ "${1:-}" == "--selftest" ]]; then
   trap 'rm -rf "$W"' EXIT
   R="$W/root"; LF="$R/lean_frontend"; mkdir -p "$LF/generated" "$LF/test/Unit" "$LF/speclab/test/SLUnit" "$R/tests/immaculate"
   # a faithful copy of the real scan set (paths preserved under $R)
-  for f in $(scan_files "$ROOT"); do
-    rel="${f#"$ROOT/"}"; mkdir -p "$R/$(dirname "$rel")"; cp "$f" "$R/$rel"
-  done
+  scan_files "$ROOT" > "$W/files" || exit 1
+  while IFS= read -r f; do
+    rel="${f#"$ROOT/"}"
+    mkdir -p "$R/${rel%/*}" && cp "$f" "$R/$rel" || exit 1
+  done < "$W/files"
   fail=0
   plant() {  # <label> <expected-label> <relfile (under lean_frontend/, or ../tests/…)> <line>
-    cp "$LF/$3" "$W/saved"; printf '%s\n' "$4" >> "$LF/$3"
+    cp "$LF/$3" "$W/saved" && printf '%s\n' "$4" >> "$LF/$3" || exit 1
     out=$(run_gate "$R"); rc=$?
-    cp "$W/saved" "$LF/$3"
+    cp "$W/saved" "$LF/$3" || exit 1
     if [[ $rc -ne 0 ]] && grep -q "FAIL ($2)" <<<"$out"; then echo "  PLANT OK   [$1] -> $(grep -m1 "FAIL ($2)" <<<"$out")"
     else echo "  PLANT FAIL [$1]: expected FAIL ($2), got rc=$rc: $(head -3 <<<"$out")" >&2; fail=1; fi
   }
@@ -334,10 +369,17 @@ if [[ "${1:-}" == "--selftest" ]]; then
   # E5 — indirection through a non-fuel-named constant — is NOT regex-closable
   # (no shape distinguishes `budget` from any other Nat); the selftest records
   # that the gate stays GREEN on it, so the limit is visible, never silent
-  cp "$LF/CerbND.lean" "$W/saved"; printf '%s\n' 'def auditBudget : Nat := 100000000' 'def auditE5 := @driver2 ⟨auditBudget⟩ fmapEmpty false' >> "$LF/CerbND.lean"
-  out=$(run_gate "$R"); rc=$?; cp "$W/saved" "$LF/CerbND.lean"
+  cp "$LF/CerbND.lean" "$W/saved" || exit 1
+  printf '%s\n' 'def auditBudget : Nat := 100000000' 'def auditE5 := @driver2 ⟨auditBudget⟩ fmapEmpty false' >> "$LF/CerbND.lean" || exit 1
+  out=$(run_gate "$R"); rc=$?
+  cp "$W/saved" "$LF/CerbND.lean" || exit 1
   if [[ $rc -eq 0 ]]; then echo "  KNOWN GAP  [M2 E5 indirection via a non-fuel-named constant] -> stays GREEN (not regex-closable; review discipline + the [LemFuel] typing backstop)"
-  else echo "  PLANT NOTE [M2 E5]: the gate went red on the indirection plant (rc=$rc) — a regex now catches it; update this note" ; fi
+  elif grep -q 'FAIL (F[1-6])' <<<"$out"; then
+    echo "  PLANT NOTE [M2 E5]: a fuel rule now catches the indirection. Update this note."
+  else
+    echo "  PLANT FAIL [M2 E5]: unexpected scan failure (rc=$rc): $out" >&2
+    fail=1
+  fi
   echo "  REVERTED (unplanted scratch copy):"
   out=$(run_gate "$R"); rc=$?; echo "  $out"
   if [[ $rc -ne 0 ]]; then echo "  PLANT FAIL [green baseline]: the unplanted scan set is not green" >&2; fail=1; fi

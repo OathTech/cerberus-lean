@@ -191,6 +191,21 @@ def lexDoubleAngle : P String := do
   lexSym ">>"
   return name
 
+private def isDummyChar (c : Char) : Bool :=
+  isIdentCont c || " .:-=<>()".contains c
+
+/-- Library source uses a single lexer token for each of these names.
+    Whitespace and comments immediately inside the angles are data.
+    See core_lexer.mll, error_name and ub_name. -/
+private def lexSourceAngle (isError : Bool) : P String := do
+  let _ ← pstring (if isError then "<<<" else "<<")
+  let name ← manyChars (satisfy (· != '>'))
+  lexSym (if isError then ">>>" else ">>")
+  if name.all isIdentCont then return name
+  if !isError && name.startsWith "DUMMY(" && name.endsWith ")" && name.all isDummyChar then
+    return name
+  fail "invalid characters in library error or undefined behaviour name"
+
 /-- Parse an impl constant <name> -/
 def lexImpl : P String := do
   skipChar '<'
@@ -330,6 +345,22 @@ private def lexName : P String := do
 
 private def dumpOnly (parser : P α) : P α :=
   if inputKind.isDump then parser else fail "unexpected printer syntax in library source"
+
+/-- The lexer validates impl_name before scan_impl handles the open
+    builtin_ family. Keep this check at uses and declarations alike. -/
+private def isImplChar (c : Char) : Bool := isIdentCont c || c == '.'
+
+private def lexImplToken : P String := do
+  let name ← lexImpl
+  unless inputKind.isDump || name.all isImplChar do
+    fail "invalid implementation name in library source"
+  return name
+
+/-- In source, contiguous [] is BRACKETS, never LBRACKET RBRACKET. -/
+private def lexLeftBracket : P Unit := do
+  skipChar '['
+  unless inputKind.isDump do notFollowedBy (skipChar ']')
+  lexWs
 
 /-- Parse an identifier into a `sym`. -/
 private def lexSymId : P sym := do
@@ -762,7 +793,7 @@ private partial def pCtypeSuffix (ail : Bool) (ty : ctype) (pend : List qualifie
     let more ← if inputKind.isDump then do pure [← pCtypeQualsOpt] else pure pend.tail
     pCtypeSuffix ail (Ctype [] (Pointer qs ty)) more
   | some '[' =>
-    skip; lexWs
+    lexLeftBracket
     let c2? ← peek?
     let nOpt ← match c2? with
       | some c =>
@@ -1041,7 +1072,7 @@ private def pCtorKw : P ctor :=
 /-- Parse a name (symbol or impl constant). -/
 private partial def pName : P (generic_name sym) :=
       (attempt (do
-        let iCst ← lexImpl
+        let iCst ← lexImplToken
         match pImplConstant iCst with
         | .ok ic => return (Impl ic)
         | .error e => fail e))
@@ -1086,7 +1117,16 @@ private def pBinop : P binop :=
   <|> (attempt (lexSym "^" *> pure OpExp))
   <|> (attempt (lexSym "=" *> pure OpEq))
   <|> (attempt (lexSym ">" *> pure OpGt))
-  <|> (attempt (lexSym "<" *> pure OpLt))
+  <|> (attempt (do
+         skipChar '<'
+         -- Maximal munch gives <name> priority over the two comparisons,
+         -- even if scan_impl will subsequently reject that name.
+         unless inputKind.isDump do
+           notFollowedBy (manyChars (satisfy isImplChar) *> skipChar '>')
+           -- Likewise <<name>> is one UB token, even in 1<<builtin_x>>3.
+           notFollowedBy (skipChar '<' *> manyChars (satisfy isIdentCont) *> skipString ">>")
+         lexWs
+         return OpLt))
 
 /-! ## Memory Order Parser -/
 
@@ -1181,7 +1221,8 @@ partial def pValue : P value :=
 
 /-- Parse a pattern pair: | pat => body -/
 private partial def pPatternPair (pBody : P α) (pPat : P Pat) : P (Pat × α) := do
-  lexSym "|"
+  -- PIPE in core_lexer.mll includes one literal space.
+  lexSym (if inputKind.isDump then "|" else "| ")
   let pat ← pPat
   lexSym "=>"
   let body ← pBody
@@ -1380,7 +1421,7 @@ private partial def pPexprAtom (minPrec : Nat := 0) : P PE := do
   | some '-' => pPexprMinus
   | some '<' =>
       -- Fix 4: impl constant or impl function call <name>(args)
-      let iCst ← lexImpl
+      let iCst ← lexImplToken
       let ic ← match pImplConstant iCst with
         | .ok ic => pure ic
         | .error e => fail e
@@ -1409,7 +1450,7 @@ private partial def pPexprAtom (minPrec : Nat := 0) : P PE := do
     match keyword with
     | some "undef" =>
       lexSym "("
-      let ubStr ← lexDoubleAngle
+      let ubStr ← if inputKind.isDump then lexDoubleAngle else lexSourceAngle false
       let _ ← pstring ")"
       let endB ← getByte     -- `$endpos` = just after `)`
       lexWs
@@ -1429,13 +1470,9 @@ private partial def pPexprAtom (minPrec : Nat := 0) : P PE := do
       -- unconditionally, so std.core's undef(<<DUMMY(align_alloc)>>)
       -- rendered DUMMY(DUMMY(align_alloc)) — the cn_coverage mask_ptr.c
       -- UB_DIFF.
-      -- DELIBERATE DIVERGENCE (registered, arc4-seam-survey): OCaml's
-      -- ub_name lexeme (core_lexer.mll:250-251) admits '<'/'>' INSIDE a
-      -- DUMMY(...) payload; lexDoubleAngle above stops at the first '>',
-      -- so such a payload fails here with a loud parse error instead of
-      -- parsing. No payload in runtime/libcore or any in-tree DUMMY
-      -- string contains '>' (tree-wide sweep, 2026-08-22 cn-coverage
-      -- audit), and the failure mode is fail-closed, never silent.
+      -- The library reader deliberately refuses '>' in DUMMY payloads.
+      -- A later )>> can even span two apparent calls. The input scan
+      -- rules that out before committing to the shorter token.
       match lookupR ubStr ub_str_bimap with
       | some ub => return (mkPE (PEundef undefLoc ub))
       | none =>
@@ -1445,12 +1482,13 @@ private partial def pPexprAtom (minPrec : Nat := 0) : P PE := do
           fail s!"invalid ub name: <<{ubStr}>>"
     | some "error" =>
       lexSym "("
-      -- PEerror's string prints DQUOTED (pp_core.ml:444-445, matching the
-      -- grammar's STRING token, core_parser.mly:1572); the <<<...>>> form
-      -- is the hand-written std.core spelling. Accept both.
-      let msg ← match ← peek? with
-        | some '"' => lexStr
-        | _ => lexTripleAngle
+      -- pp_core.ml prints a quoted message. Library source requires
+      -- the lexer's STRING token, spelled <<<name>>>.
+      let msg ← if inputKind.isDump then do
+          match ← peek? with
+          | some '"' => lexStr
+          | _ => lexTripleAngle
+        else lexSourceAngle true
       lexSym ","
       let pe ← pPexpr
       lexSym ")"
@@ -2244,12 +2282,11 @@ private partial def pDefFields : P (List (identifier × (attributes × Option al
 
 /-- Parse a fun declaration. -/
 private partial def pFunDecl : P Decl := do
-  lexKw "fun"
   -- Check if this is an impl fun (next token is <...>)
   let c? ← peek?
   match c? with
   | some '<' =>
-    let iCst ← lexImpl
+    let iCst ← lexImplToken
     -- the oracle's LEXER validates every `<…>` lexeme (scan_impl, core_lexer.mll:
     -- 209-218 — Core_lexer_invalid_implname), declaration position included;
     -- mirror that here (pre-merge audit F2: this arm stored the raw name and
@@ -2282,10 +2319,9 @@ private partial def pFunDecl : P Decl := do
     at Proc_decl symbolification :1037-1041). Spacing like `ailname= "x"`
     (std.core:398) is tolerated because lexing skips whitespace. -/
 private partial def pProcDecl : P Decl := do
-  lexKw "proc"
   -- optional attributes
   let attrs ← (attempt (do
-    lexSym "["
+    lexLeftBracket
     let pairs ← sepByComma (do
       lexKw "ailname"
       lexSym "="
@@ -2353,12 +2389,11 @@ private partial def pDefUnion : P Decl := do
 
 /-- Parse a def declaration (impl constant or struct/union). -/
 private partial def pDefDecl : P Decl := do
-  lexKw "def"
   -- Check what follows: <impl>, struct, union
   let c? ← peek?
   match c? with
   | some '<' =>
-    let iCst ← lexImpl
+    let iCst ← lexImplToken
     match pImplConstant iCst with   -- scan_impl at the declaration too (audit F2, see pFunDecl)
     | .error e => fail e
     | .ok _ => pure ()
@@ -2372,7 +2407,6 @@ private partial def pDefDecl : P Decl := do
 
 /-- Parse a glob declaration. -/
 private partial def pGlobDecl : P Decl := do
-  lexKw "glob"
   let s ← lexSymId
   lexSym ":"
   let bTy ← Reader.pCoreType
@@ -2388,7 +2422,6 @@ private partial def pGlobDecl : P Decl := do
 
 /-- Parse a builtin declaration. -/
 private partial def pBuiltinDecl : P Decl := do
-  lexKw "builtin"
   let s ← lexSymId
   lexSym "("
   let paramTys ← sepByComma Reader.pCoreBaseType
@@ -2398,13 +2431,16 @@ private partial def pBuiltinDecl : P Decl := do
   let bTy ← Reader.pCoreBaseType
   return (Decl.builtinDecl s (BuiltinDecl loc0 bTy paramTys))
 
-/-- Parse a single top-level declaration. -/
-private partial def pDeclaration : P Decl :=
-      (attempt pFunDecl)
-  <|> (attempt pProcDecl)
-  <|> (attempt pDefDecl)
-  <|> (attempt pGlobDecl)
-  <|> (attempt pBuiltinDecl)
+/-- Each declaration has a distinct leading keyword. Commit to its
+    parser so a later error is reported at the offending token. -/
+private def pDeclaration : P Decl := do
+  match ← lexIdent with
+  | "fun" => pFunDecl
+  | "proc" => pProcDecl
+  | "def" => pDefDecl
+  | "glob" => pGlobDecl
+  | "builtin" => pBuiltinDecl
+  | name => fail s!"expected a declaration, got '{name}'"
 
 /-! ## CoreFile output structure -/
 
@@ -2605,6 +2641,7 @@ metadata names rekey onto symbols of parsed dumps. -/
 private structure ScanSt where
   seen : Std.HashMap UInt64 String := {}
   collision : Option (String × String) := none
+  sourceError? : Option String := none
   deriving Inhabited
 
 /-- Skip a block comment body to past `-}` (no nesting, matching the
@@ -2632,12 +2669,28 @@ private def scanStep (fuel : Nat) (st : ScanSt) (l : List Char) : ScanSt :=
   | fuel + 1 =>
     match l with
     | [] => st
+    | '<' :: '<' :: 'D' :: 'U' :: 'M' :: 'M' :: 'Y' :: '(' :: rest =>
+      -- "--" inside the payload is data. The parser stops at the first
+      -- '>', but ocamllex takes the longest eligible DUMMY token. Reject
+      -- a longer match here so backtracking cannot mask the diagnostic.
+      let close := rest.dropWhile (· != '>')
+      let st := match close with
+        | '>' :: '>' :: tail =>
+          if st.sourceError?.isNone && (String.ofList (tail.takeWhile isDummyChar)).contains ")>>"
+          then { st with sourceError? := some "unsupported DUMMY payload containing a closing angle bracket" }
+          else st
+        | _ => st
+      scanStep fuel st close
     | '-' :: '-' :: rest =>
       scanStep fuel st (rest.dropWhile (· != '\n'))     -- line comment
     | '{' :: '-' :: rest =>
       scanStep fuel st (scanToBlockClose rest)          -- block comment
     | '"' :: rest =>
       scanStep fuel st (scanToQuote rest)               -- string literal
+    | '\r' :: rest =>
+      -- Parsec.ws accepts CR. Library source only permits it in comments
+      -- and strings, which the scanner skips above (core_lexer.mll).
+      scanStep fuel { st with sourceError? := some "carriage return outside comment or string" } rest
     | c :: rest =>
       if isIdentStart c then
         let tok : String := String.ofList (c :: rest.takeWhile isIdentCont)
@@ -2665,20 +2718,22 @@ private def scanStep (fuel : Nat) (st : ScanSt) (l : List Char) : ScanSt :=
       else
         scanStep fuel st rest
 
-/-- Scan the whole input; `some (a, b)` = two distinct identifiers with
-    colliding hashes (symbol conflation would be silent — fail-stop). -/
-private def scanHashCollisions (input : String) : Option (String × String) :=
-  (scanStep (input.length + 1) {} input.toList).collision
+/-- Report conflicting identifier hashes and library token errors. -/
+private def scanHashCollisions (input : String) : Option (String × String) × Option String :=
+  let st := scanStep (input.length + 1) {} input.toList
+  (st.collision, st.sourceError?)
 
 /-- The raw parse (markers unresolved) — use `parseFile`/`parseLibraryFile`.
     Fails if parsing produces an error (an EMPTY file is a parse error,
     Z2-CP-11). FAIL-STOPS (arc-14 F3, sem:G6) if the input contains two
     distinct hash-colliding identifiers — see the tripwire note above. -/
 private def parseRaw (kind : InputKind) (input : String) : Except String CoreFile :=
-  match scanHashCollisions input with
-  | some (a, b) =>
+  let (collision, tokenError?) := scanHashCollisions input
+  match collision, kind, tokenError? with
+  | some (a, b), _, _ =>
     .error s!"SYMBOL-HASH COLLISION (fail-stop): distinct Core identifiers '{a}' and '{b}' share String.hash {a.hash}; CoreParser symbol identity (mkSym) would silently conflate them (arc-14 F3 tripwire, cf. the CERB_FRESH_BASE floor probe)"
-  | none =>
+  | none, .library, some msg => .error s!"parse error: {msg}"
+  | none, _, _ =>
     match (@pCoreFile kind).run input with
     | .ok cf => .ok cf
     | .error e => .error s!"parse error: {e}"

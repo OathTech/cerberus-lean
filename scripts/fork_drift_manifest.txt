@@ -309,9 +309,37 @@
 # translation.ml 5ec3f31f... -> 784b46d3...
 # frontend/model/mini_pipeline.lem b270d75e... -> ff6d6814...
 # mini_pipeline.ml c1ee6191... -> c33440c0...
+# 2026-12-23. Lem 8ef02fa and shared-model review fixes.
+# The selective offsetof reader in mem.lem is Lean-only. Regenerating
+# the pristine tree and comparing the pre-migration fork with the new
+# compiler gave the same 37 differing files and normalized differences.
+# Tray 106 changes genTyping and translation for atomic value conversion,
+# scalar compound literals and store/load checks. Review also uncovered
+# fixed-parameter and return conversions. Refuse qualified nested and
+# temporary arrays with atomic subobjects where decay can lose qualifiers.
+# Trays 61 and 107 extend
+# the typed-Ail refusal to unstable updates and interfering initializers.
+# Only these two OCaml files changed in the initial D23/D24 revision.
+# 2026-12-23, tray 106, conditional pointer qualification. A const right
+# arm was ignored during type checking, allowing an invalid store. Add
+# frontend/model/ail/genTypesAux.lem and the sole generated hunk in
+# genTypesAux.ml (composite_pointer, C17 6.5.15#6). The inventory now
+# has 110 source files and 38 differences from the pristine generation.
+# frontend/model/mem.lem c4673825... -> 005e98e5...
+# frontend/model/ail/genTyping.lem 40d95436... -> d249ff57...
+# genTyping.ml 9dc6a079... -> 5eae7798...
+# frontend/model/translation.lem db5ebb21... -> e3796ce3...
+# translation.ml 784b46d3... -> 68ed4129...
+# 2026-12-23. Customer issue 3, driver event retention. The Makefile adds one
+# Lean-only reader. In generated driver.ml the ten live event updates
+# call record_trace_event, which is exactly list cons. The other 85
+# OCaml modules are byte-identical to the previous fork generation.
+# 2026-12-23. scripts/common.sh adds one guard for B9 fixture selection.
+# Fixture selection requires both engine overrides and a standalone flag.
+# Normal driver paths, build, freshness and capture logic are unchanged.
 [meta]
 merge-base=c3ff8c53f05982745f9b3a10b3d05442e214bcb5
-lem-pin=2220010bc25f0c5682d8200f016e786ee66d65c6
+lem-pin=8ef02fafaaf542502133eafd9129ec00ca01df48
 renumber=arc13
 [files]
 Makefile
@@ -331,6 +359,7 @@ frontend/concurrency/cmm_op.lem
 frontend/model/ail/ailSyntax.lem
 frontend/model/ail/ailTypesAux.lem
 frontend/model/ail/ailWf.lem
+frontend/model/ail/genTypesAux.lem
 frontend/model/ail/genTyping.lem
 frontend/model/annot.lem
 frontend/model/any.lem
@@ -369,6 +398,7 @@ frontend/model/global.lem
 frontend/model/implementation.lem
 frontend/model/lean_impl_profile.lem
 frontend/model/lean_switches.lem
+frontend/model/lean_trace_mode.lem
 frontend/model/loc.lem
 frontend/model/mem.lem
 frontend/model/mem_common.lem
@@ -423,7 +453,7 @@ tools/gen_version.ml
 util/cerb_fresh.ml
 util/cerb_location.ml
 [source-content]
-100644 e0c89b08416206af9b51dae0f7854312c76a22fd8f917cff66e7f78fc0a24b4d Makefile
+100644 45c4ed15ee303a9c2b0b1d70d012588b8a2464d7686330b33408bf449b102ad3 Makefile
 100644 31d182c1d1e716379f77ffcde0c34c5965a9af7b251cc328365f95ec9c4da359 backend/common/ail_sym_hwm.ml
 100644 e8c196998d46a6d44c6ecbcbf109d877d409ffff28b9310662446219a879e7c9 backend/common/driver_ocaml.ml
 100644 91d09d39c2b2e4ef9b870ea665f588f446ca7b5bb84e6701211861ff2a36565e backend/common/driver_ocaml.mli
@@ -440,7 +470,8 @@ util/cerb_location.ml
 100644 d0a92503d04964e24d8123e4c1c42b35d7926c1d207049704868362c294bcc42 frontend/model/ail/ailSyntax.lem
 100644 bd19655cf6978dc7563558dbbdcc64202407e63b2216e9c4c839fb994f61df2d frontend/model/ail/ailTypesAux.lem
 100644 cb5c28b31fb150925944814090d1fac7febe7d1d7c34c9dec586698258f18209 frontend/model/ail/ailWf.lem
-100644 40d95436f8ca10f3afbe864200338fa99c5a219425e8c7939f45bff0b5e39f3a frontend/model/ail/genTyping.lem
+100644 27e12e0343cb1d2bf12e43540c43c5dd785716aeaea40b90fab6d93ebe0e1bda frontend/model/ail/genTypesAux.lem
+100644 d249ff57d9047feb6e738c80b946416de41a2d891dfccc4c458312f030051fad frontend/model/ail/genTyping.lem
 100644 80ae210b93edaab2803223dd90521f9574a29ce659121e93b4b08a39612304ad frontend/model/annot.lem
 100644 59d2cd240e91897161704a8bdd5fc91d3688aed8ddb1ddae1cd02724a85b135d frontend/model/any.lem
 100644 50aa5bac4e18b2d0e1e63da58fec61d6dd1b09105b423bc834a49801e8ac4279 frontend/model/boot.lem
@@ -470,7 +501,7 @@ util/cerb_location.ml
 100644 6b0b21a89f667513555fe8f3edaa26d67a9c0946df9ddcc7dde5ea75e322477a frontend/model/defacto_memory_aux.lem
 100644 c787451bc6aa2c5bf088d1acb0483b4c3be9fade6d889942cc91f5c4d93c03ae frontend/model/defacto_memory_types.lem
 100644 2d9cca04dcbfe7abcdf39765a7b0c10f44d5a2d72ddb4f2fb39f3a625c0b5f81 frontend/model/desugaring_init.lem
-100644 f006f54b4a15049f2c469c73b5fd5059bb3087b4a29451bced45ddade32797ce frontend/model/driver.lem
+100644 2aa2c70af953d7ff49c325b8cc07b17f5911a06f051c9f7008949a3d38e6be77 frontend/model/driver.lem
 100644 fef63c6ce9047d1a714882f93f5e5b8ea40bec483e9929cafdb9a8e8e0ab6062 frontend/model/float.lem
 100644 19f79a4f541baa79cfb41333b3c9041a268646ddb153b5b7c786de249f5f9135 frontend/model/formatted.lem
 100644 5079002023f7e22633acbd6b112f99213227475c4d19d3b1859ea388b322de80 frontend/model/fs.lem
@@ -478,8 +509,9 @@ util/cerb_location.ml
 100644 2cb19e9989030a5ede6c4eff3e62ff2611eb6ef6eb7f41c204b153db0c5db315 frontend/model/implementation.lem
 100644 990ce49daae42a4b0e44994503456cebed3eccd5ab5418f1d573932e81953908 frontend/model/lean_impl_profile.lem
 100644 286059eacaa23270ae1e22d7a970710449e72656a8d3e2772db2c625ee166e87 frontend/model/lean_switches.lem
+100644 bb5e3f69d46d344cb2123222efddaba9c5dea7ba2530d6b454765305fe4c1068 frontend/model/lean_trace_mode.lem
 100644 ae79a26c1cfd62acdf18ca6479625de8db05e01f43bdc3dc829cc5a83f465111 frontend/model/loc.lem
-100644 c46738259b6d025a39f264e6ddd24b8fdb2c344531f9b2295607f0a4b2cf69bb frontend/model/mem.lem
+100644 005e98e5caeb80765ba90ee89d81f4491d033d3fca75b3f196447cd063772789 frontend/model/mem.lem
 100644 e95bbe82ea284a4f8808af235b51ea9d09ec46078d3571dc69f87bec5cb2dbb7 frontend/model/mem_common.lem
 100644 ff6d68143e7d62016f7183ad754fe67b3857ffc4cfd7a99c9d03ea61b93aad54 frontend/model/mini_pipeline.lem
 100644 da04e3c262a6e776e977bac03e820d17a3c54065009ae7bd255bfadb900b9524 frontend/model/monadic_parsing.lem
@@ -490,7 +522,7 @@ util/cerb_location.ml
 100644 d81120f3449bd1c2d1b2aa76a18c98b430b229980de2419a524a202db6f9636e frontend/model/state_exception_undefined.lem
 100644 4996c0a1b774bbd205b8aede4cb715314af33087279477adab4fc7721335780c frontend/model/std.lem
 100644 788193cf8aacf36dcc1bf6e89c0f10b5cfc94c61ac349ad870900c7570037492 frontend/model/symbol.lem
-100644 db5ebb21c0ba76b3cc215dfb426923a8bcc3c46f3624d3235170009247a8c5fe frontend/model/translation.lem
+100644 e3796ce35dc5955f9d06c2c2c7d219ee90245dc976c975cfe731b1ed254117f4 frontend/model/translation.lem
 100644 1a86d76d73ca9782e0d2ad80146ab753894cb4507f7f1785c5bdc69962343197 frontend/model/translation_aux.lem
 100644 fc1a44000a799029e9f474e635f128e5b8965c7598c1f75f6c742743c04a63fd frontend/model/translation_effect.lem
 100644 9427c936dcfe2bb47a984c6d73db12bf1c7012bb85b0b63156b5edececf9bf7c frontend/model/utils.lem
@@ -524,7 +556,7 @@ util/cerb_location.ml
 100644 cf6fbe0be7dae96f6ce2c8cf7d7013b89d350da563e5179be8a2bb298d7ee24a runtime/libcore/impls/i686-apple-darwin10-gcc-4.2.1.impl
 100644 8ebc9ccadea572e29bab5bd8fec558c6cd413c5b5cfd5fcbbc49b526ab0a315a runtime/libcore/std.core
 100644 5910f73d116519cc38ba8ef5f32db92a9a060542993ae0cc314a30bde8ec7a00 runtime/libcore/std_inner_arg_temps.core
-100755 1ce6bec364c776eff05b934a640c8089ea283a45af9a2d2478771d563a9699bd scripts/common.sh
+100755 fe8a4fa01a5c844754b1a5e92b44178e14b7f7e05c63636bf99c3e2bf29936ec scripts/common.sh
 100755 c5a9b4bbe4036bd4199b7a5bf18b6a7c08b2cdd02b0a607540c3049834e6900f tools/check_driver_fresh.sh
 100755 feba7abeb1c5664a6b2cfddb7b8133247b9a4aec0f8c51399466e5d0025b417e tools/check_handwritten_sync.sh
 100755 b15d679a45636ab96fcfbb58d44aa59b6e3813a52f46ba98c252ac44219da9d6 tools/check_lem_sync.sh
@@ -549,15 +581,16 @@ b9f1e58c1d52cd0680a56e7dcd4e3d8e5d2eadbe1d1575f4ad0442d3efd2b3a5 core_run_aux.ml
 269c3ff7598827ddfbdcd8cf564da8ba826986b4ae925516eec158398347f374 core_typing.ml
 977ee22d68c7527e500476404f5803db39a2ef2072ef9e9e34e57435c68bfd7a ctype_aux.ml
 ec7df37dbaf284dda0e03eb6a5641b10175d2c3c6cb42207002b167c9ba2fe88 desugaring_init.ml
-a9152d3844113eb5f2bab0aa41ffefa3082516cc2ea687f4fac9948ed95066db driver.ml
+f133e52bc9ec2ac4f2ff7c5c717a707a81c66051da40341a6eec01a0dc9c2b88 driver.ml
 64c2f57e5a13bb5b23043c6cc88f70b219add778f15454c8bdc9ac79d964ff4a formatted.ml
-9dc6a079ae4b2773c177f599f9471014e1b3868883939bdc73365a4d7d056b75 genTyping.ml
+565c4729eda5f27874ec4bf25a3ef01384e76e5d6f3b944cd8e5d4e27d6cc953 genTypesAux.ml
+5eae779887f629dff8020676df13e11a1e199353cfe6f0851053d8daad568ffa genTyping.ml
 fe79f83fe9ae4b52448fa88935cf88df2a4d8e5b3b01b599f3e6585b5fd578e3 implementation.ml
 0471d6a212c273c515d525173d8003c7d10d559e5f91758820708ec69e52e6d5 mem_common.ml
 c33440c049995f665f9b8f60e3ece164deb8680852931c63b8464e92c055c09a mini_pipeline.ml
 6cc50123c4727ca848299fc38a7f62c889acd6e5f5c1ce5a5c732b52e9abd05c monadic_parsing.ml
 fa725f3e09e5ae317d685fda82c4be9dcfeca9a99ed47b1ebb4f2dd6a0a343b6 symbol.ml
-784b46d3917d616ac56d05743c42b91346c064e8f27dbdcf12178c7e7e5fa81e translation.ml
+68ed4129e55b2cce730725208131785f6fab0a13baf69b916f7e53c40faa81ed translation.ml
 7830dd06afde7a9b7aa3683086adc454a2d3c1eeca52c60752ad7e42887b9d53 translation_effect.ml
 [expected-cosmetic]
 e0a1740dc4f5a18b91e7d6cc7cde9d5f4189e74ab9ed2c2217fdc8c4dac9a185 cmm_csem.ml

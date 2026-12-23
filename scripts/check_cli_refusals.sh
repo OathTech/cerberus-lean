@@ -125,7 +125,9 @@ expect_switch_verdict() {  # $1=label $2=required substring $3=forbidden substri
     local label="$1" want="$2" forbid="$3" boundary="$4" items="$5" out rc; shift 5
     capture "$@"
     if ! check_refusal "$boundary" "$items" "$want" "$forbid"; then
-        echo "check_cli_refusals: FAIL — $label: expected exit 2 with '$want'${forbid:+ and without '$forbid'}; got rc=$rc: ${out:0:200}"
+        local expected="exit 2 with '$want'"
+        if [[ -n $forbid ]]; then expected+=" and without '$forbid'"; fi
+        echo "check_cli_refusals: FAIL — $label: expected $expected; got rc=$rc: ${out:0:200}"
         fails=$((fails + 1))
     fi
 }
@@ -165,6 +167,27 @@ RT="$SCRIPT_DIR/../_build/install/default"
 if [[ ! -x "$ORACLE" ]]; then
     echo "check_cli_refusals: FAIL — oracle not built (agreement witness): $ORACLE"; fails=$((fails + 1))
 else
+    # A variadic definition has a hidden argument even at fixed arity.
+    # These post-link signature checks use the driveCall model-error path.
+    cat > "$W/calls.c" <<'CEOF'
+int extra(int x, ...) { return x; }
+int fixed(int x) { return x; }
+int main(void) { return extra(2); }
+CEOF
+    if ! "$ORACLE" --runtime="$RT" --cabs-json "$W/calls.c" > "$W/calls.json"; then
+        echo "check_cli_refusals: FAIL — cannot export named-call inputs"; fails=$((fails + 1))
+    else
+        for args in 2 2,3; do
+            capture --batch --runtime="$RT" --call extra --call-args "$args" "$W/calls.json"
+            if [[ $rc -ne 1 ]] || ! printf '%s\n' 'Error {msg: "driveCall: refused — --call does not support variadic functions"}' | cmp -s - "$W/stdout"; then
+                echo "check_cli_refusals: FAIL — variadic extra($args), rc=$rc: ${out:0:200}"; fails=$((fails + 1))
+            fi
+        done
+        capture --batch --runtime="$RT" --call fixed --call-args 2 "$W/calls.json"
+        if [[ $rc -ne 0 ]] || ! printf '%s\n' 'Defined {value: "Specified(2)", stdout: "", stderr: "", blocked: "false"}' | cmp -s - "$W/stdout"; then
+            echo "check_cli_refusals: FAIL — fixed(2), rc=$rc: ${out:0:200}"; fails=$((fails + 1))
+        fi
+    fi
     cat > "$W/w.c" <<'CEOF'
 #include <stdint.h>
 int x = 7;

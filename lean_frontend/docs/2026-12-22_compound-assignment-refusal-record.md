@@ -1,5 +1,9 @@
 # D13 extension for compound updates
 
+> **2026-12-23 update.** The [combined candidate](2026-12-23_customer-candidate.md)
+> covers the subsequent Lem migration, atomic conversions and wider
+> initializer refusals. The results below describe the earlier revision.
+
 [USER 2026-12-22] Extend the shared refusal to compound assignments
 whose address or destination can change during evaluation. Where a
 straightforward correction is unavailable and the input can be refused,

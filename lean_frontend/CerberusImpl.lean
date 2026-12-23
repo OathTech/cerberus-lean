@@ -374,7 +374,7 @@ def mkCtype (ty_ : ctype_) : ctype := Ctype ([] : List annot) ty_
     Lean-only crash (measured 2026-10-30 on a patched pristine build, record §6b).
     CLOSED at M6c ([USER] ruling, record §6c): the fork oracle carries 736690a65's
     alignof line, and `CerbMem.offsetofIval` — the one call that passed two
-    different maps — passes the explicit map twice; every call of these workers
+    different maps — uses offsetsofIn with its explicit map; every call of these workers
     is now one-map, exactly upstream's post-736690a65 shape; both sites answer
     on both engines (pins zd-ta-alignas-union-*, offsetof-union-member MATCH).
 

@@ -69,9 +69,20 @@ private def qOption {α : Type} (q : α → Result) : Option α → Result
 private def qProd {α β : Type} (qa : α → Result) (qb : β → Result) (p : α × β) : Result :=
   return node "Prod.mk" [← qa p.1, ← qb p.2]
 
-private def qPset {α : Type} (q : α → Result) : Pset α → Result
-  | .Empty => return node "Pset.Empty" []
-  | .Node l x r h => return node "Pset.Node" [← qPset q l, ← q x, ← qPset q r, ← qNat h]
+/-- Conversion initializes each annotation from `empty_annotation`. A bare
+    empty set has no comparison, even though its element list is also empty.
+    Refuse any other representation if the producer changes. -/
+private def qAnnotationSet {α : Type} (cmp : String) : Fset α → Result
+  | .mk _ .Empty => return node "Fset.mk" [.atom cmp, node "Pset.Empty" []]
+  | .empty => .error ⟨"Fset.empty", "expected a pre-execution annotation with a stored order"⟩
+  | .mk _ (.Node ..) => .error ⟨"Fset.mk", "unexpected nonempty pre-execution annotation"⟩
+
+private def aidOrder : String :=
+  "(@Lem_Basic_classes.SetType.setElemCompare aid Lem_Num.instSetTypeNat_1)"
+
+private def threadAidOrder : String :=
+  "(@Lem_Basic_classes.SetType.setElemCompare (Prod thread_id aid) " ++
+  "(@Lem_Basic_classes.instSetTypeProd thread_id aid Lem_Num.instSetTypeNat_1 Lem_Num.instSetTypeNat_1))"
 
 private def qPmap {α β : Type} (typeName : String) (qk : α → Result) (qv : β → Result) : Pmap α β → Result
   | .Empty => return typedNode typeName "Pmap.Empty" []
@@ -386,7 +397,10 @@ private partial def q_core_base_type : (core_base_type) → Result
   | core_base_type.BTy_storable => return typedNode "(core_base_type)" "core_base_type.BTy_storable" []
 
 private def q_core_run_annotation : (core_run_annotation) → Result
-  | core_run_annotation.mk x0 x1 x2 => return typedNode "(core_run_annotation)" "core_run_annotation.mk" [← (qPset (qProd qNat qNat)) x0, ← (qPset qNat) x1, ← (qPset qNat) x2]
+  | core_run_annotation.mk sb dd asw =>
+    return typedNode "(core_run_annotation)" "core_run_annotation.mk"
+      [← qAnnotationSet threadAidOrder sb,
+       ← qAnnotationSet aidOrder dd, ← qAnnotationSet aidOrder asw]
 
 private def q_ctor : (ctor) → Result
   | ctor.Cnil x0 => return typedNode "(ctor)" "ctor.Cnil" [← q_core_base_type x0]
@@ -962,9 +976,11 @@ private def q_tag_definition : (tag_definition) → Result
 private def inField (field : String) (r : Result) : Result :=
   r.mapError fun e => { e with construct := field ++ "." ++ e.construct }
 
-/-- Quote every file field. The provenance argument is construction evidence
-    supplied at the audited producer sites, not a claim inferred from bindings. -/
-def quoteFile (p : Provenance) : file core_run_annotation → Result
+/-- Quote the pre-execution file. Keep conversion inside this boundary so
+    the three annotation orders always come from `empty_annotation`. The
+    map provenance still comes from the audited translation and link sites. -/
+def quoteFile (p : Provenance) (f : file Unit) : Result :=
+  match convert_file f with
   | .mk main calling_convention0 tagDefs enumDefs stdlib impl0 globs funs extern funinfo loop_attributes1 visible_objects_env0 => do
     let main ← inField "main" ((qOption q_sym) main)
     let calling_convention0 ← inField "calling_convention0" (q_calling_convention calling_convention0)
@@ -1104,7 +1120,7 @@ def render (term : Term) : String := Id.run do
 /-- One self-contained module and one public file definition with private typed
     subterms. The public name is fixed, not caller-supplied source text. -/
 def moduleSource (switches : List CerbGlobal.CerbSwitch) (p : Provenance)
-    (f : file core_run_annotation) : Except Refusal String := do
+    (f : file Unit) : Except Refusal String := do
   let term ← quoteFile p f
   return "import Core_run_aux\n\n-- " ++ CerbDriverConfig.switchReport switches ++ "\n" ++ render term
 

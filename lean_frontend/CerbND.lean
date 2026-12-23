@@ -376,14 +376,16 @@ impl-profile S1, 2026-11-22 — `@X ⟨n⟩ ip sws = @X_lemFuel ⟨n⟩ ip sws n
 that used to read `X = X_lemFuel CerbFuel.driverFuel` is the instance
 `n := 100000000` of these. -/
 
-theorem driver2_wrapper_defeq (n : Nat) (ip : CerberusImpl.ImplProfile) (sws : CerbGlobal.Switches) :
-    @driver2 ⟨n⟩ ip sws = @driver2_lemFuel ⟨n⟩ ip sws n := rfl
+theorem driver2_wrapper_defeq (n : Nat) (ip : CerberusImpl.ImplProfile)
+    (tm : CerbUtils.TraceMode) (sws : CerbGlobal.Switches) :
+    @driver2 ⟨n⟩ ip tm sws = @driver2_lemFuel ⟨n⟩ ip tm sws n := rfl
 
 theorem print_eval_conv_aux_wrapper_defeq (n : Nat) (ip : CerberusImpl.ImplProfile) :
     @print_eval_conv_aux ⟨n⟩ ip = @print_eval_conv_aux_lemFuel ⟨n⟩ ip n := rfl
 
-theorem drive_nonmemory_steps_aux2_wrapper_defeq (n : Nat) (ip : CerberusImpl.ImplProfile) (sws : CerbGlobal.Switches) :
-    @drive_nonmemory_steps_aux2 ⟨n⟩ ip sws = @drive_nonmemory_steps_aux2_lemFuel ⟨n⟩ ip sws n := rfl
+theorem drive_nonmemory_steps_aux2_wrapper_defeq (n : Nat) (ip : CerberusImpl.ImplProfile)
+    (tm : CerbUtils.TraceMode) (sws : CerbGlobal.Switches) :
+    @drive_nonmemory_steps_aux2 ⟨n⟩ ip tm sws = @drive_nonmemory_steps_aux2_lemFuel ⟨n⟩ ip tm sws n := rfl
 
 /- `hack_wrapper_defeq` LEFT this list at the 2026-09-08 fuel-pending close-out:
    `hack` is MEASURED (`hack_lemFuel (lemSize pexpr1) …` under the hypothesis

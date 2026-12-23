@@ -31,7 +31,7 @@ open CerbMeasureLemmas
 
 namespace Core_run_aux_lemMeasureProofs
 
-theorem add_to_sb_stable_aux (k : Nat) : ∀ (p_aids : Pset (polarity × (thread_id × aid)))
+theorem add_to_sb_stable_aux (k : Nat) : ∀ (p_aids : Fset (polarity × (thread_id × aid)))
     (e : generic_expr core_run_annotation Unit sym) (f g : Nat),
     generic_expr.lemSize e ≤ k → generic_expr.lemSize e ≤ f → generic_expr.lemSize e ≤ g →
     add_to_sb_lemFuel f p_aids e = add_to_sb_lemFuel g p_aids e := by
@@ -45,7 +45,7 @@ theorem add_to_sb_stable_aux (k : Nat) : ∀ (p_aids : Pset (polarity × (thread
       cases g with
       | zero => have := expr_lemSize_pos e; omega
       | succ g =>
-        have key : ∀ (q : Pset (polarity × (thread_id × aid))) (y : generic_expr core_run_annotation Unit sym),
+        have key : ∀ (q : Fset (polarity × (thread_id × aid))) (y : generic_expr core_run_annotation Unit sym),
             generic_expr.lemSize y < generic_expr.lemSize e →
             add_to_sb_lemFuel f q y = add_to_sb_lemFuel g q y :=
           fun q y hy => ih q y f g (by omega) (by omega) (by omega)
@@ -70,14 +70,14 @@ theorem add_to_sb_stable_aux (k : Nat) : ∀ (p_aids : Pset (polarity × (thread
           exact key _ e (by have := expr_mem_lt_aux2 e _ he; size_lt)
 
 /-- THE OBLIGATION, exactly as Core_run_aux_auxiliary.lean states and delegates it. -/
-theorem add_to_sb_measure_sufficient (p_aids : Pset (polarity × (thread_id × aid)))
+theorem add_to_sb_measure_sufficient (p_aids : Fset (polarity × (thread_id × aid)))
     (g : generic_expr core_run_annotation Unit sym) (lemFuel : Nat)
     (lemMeasureLe : generic_expr.lemSize g ≤ lemFuel) :
     add_to_sb_lemFuel lemFuel p_aids g = add_to_sb p_aids g :=
   add_to_sb_stable_aux (generic_expr.lemSize g) p_aids g lemFuel (generic_expr.lemSize g)
     (Nat.le_refl _) lemMeasureLe (Nat.le_refl _)
 
-theorem add_to_asw_stable_aux (k : Nat) : ∀ (aids : Pset Nat) (e : generic_expr core_run_annotation Unit sym) (f g : Nat),
+theorem add_to_asw_stable_aux (k : Nat) : ∀ (aids : Fset Nat) (e : generic_expr core_run_annotation Unit sym) (f g : Nat),
     generic_expr.lemSize e ≤ k → generic_expr.lemSize e ≤ f → generic_expr.lemSize e ≤ g →
     add_to_asw_lemFuel f aids e = add_to_asw_lemFuel g aids e := by
   induction k with
@@ -90,7 +90,7 @@ theorem add_to_asw_stable_aux (k : Nat) : ∀ (aids : Pset Nat) (e : generic_exp
       cases g with
       | zero => have := expr_lemSize_pos e; omega
       | succ g =>
-        have key : ∀ (aids' : Pset Nat) (y : generic_expr core_run_annotation Unit sym), generic_expr.lemSize y < generic_expr.lemSize e →
+        have key : ∀ (aids' : Fset Nat) (y : generic_expr core_run_annotation Unit sym), generic_expr.lemSize y < generic_expr.lemSize e →
             add_to_asw_lemFuel f aids' y = add_to_asw_lemFuel g aids' y :=
           fun aids' y hy => ih aids' y f g (by omega) (by omega) (by omega)
         obtain ⟨annot1, e_⟩ := e
@@ -114,7 +114,7 @@ theorem add_to_asw_stable_aux (k : Nat) : ∀ (aids : Pset Nat) (e : generic_exp
           exact key _ e (by have := expr_mem_lt_aux2 e _ he; size_lt)
 
 /-- THE OBLIGATION, exactly as the generated auxiliary module states and delegates it. -/
-theorem add_to_asw_measure_sufficient (aids : Pset Nat) (g : generic_expr core_run_annotation Unit sym) (lemFuel : Nat)
+theorem add_to_asw_measure_sufficient (aids : Fset Nat) (g : generic_expr core_run_annotation Unit sym) (lemFuel : Nat)
     (lemMeasureLe : generic_expr.lemSize g ≤ lemFuel) :
     add_to_asw_lemFuel lemFuel aids g = add_to_asw aids g :=
   add_to_asw_stable_aux (generic_expr.lemSize g) aids g lemFuel (generic_expr.lemSize g) (Nat.le_refl _) lemMeasureLe (Nat.le_refl _)

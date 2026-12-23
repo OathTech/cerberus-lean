@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Test membership interpretation and actual fail-closed runner processes."""
 
-from contextlib import nullcontext, redirect_stdout
+from contextlib import nullcontext, redirect_stderr, redirect_stdout
 import io
 import json
 import os
@@ -26,6 +26,9 @@ class ReleaseTests(unittest.TestCase):
         self.assertEqual(commands['B6.2'], ['./scripts/test_speclab.sh', '--plant'])
         self.assertEqual(commands['B6.7'], ['./scripts/test_speclab_seed.sh', '--gate'])
         self.assertEqual(commands['B8.3'], ['./scripts/test_fuel_plant.sh'])
+        self.assertEqual(commands['B9'], ['python3', 'scripts/test_observation_lanes.py', '--fixtures'])
+        for lane, name in [('A5', 'libc_exec'), ('B4', 'verify'), ('B5', 'immaculate')]:
+            self.assertEqual(commands[lane], [f'./scripts/test_{name}.sh'])
         self.assertEqual(commands['C3'], ['./scripts/test_csmith_corpus.sh', '--check-baseline'])
         self.assertEqual(len(commands), len(lanes))
 
@@ -42,6 +45,8 @@ class ReleaseTests(unittest.TestCase):
         root = base / 'repo'
         (root / 'scripts').mkdir(parents=True)
         for name, body in [('a.sh', a), ('b.sh', b), ('c.sh', 'echo REPORTED\n')]:
+            if body is None:
+                continue
             path = root / 'scripts' / name
             path.write_text('#!/bin/sh\n' + body)
             path.chmod(0o755)
@@ -75,6 +80,55 @@ class ReleaseTests(unittest.TestCase):
             self.assertTrue(report['release_certification'].startswith('incomplete:'))
             self.assertEqual([row['id'] for row in report['unrun']], ['C1'])
 
+    def test_dirty_development_run_is_never_a_full_run(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            root = self.make_fixture(base)
+            (root / 'source').write_text('staged change\n')
+            subprocess.run(['git', 'add', 'source'], cwd=root, check=True)
+            with redirect_stderr(io.StringIO()) as err, self.assertRaises(SystemExit):
+                self.run_fixture(root, base / 'full')
+            self.assertIn('requires a clean commit', err.getvalue())
+            code, report = self.run_fixture(root, base / 'fast', '--mode', 'fast')
+            self.assertEqual((code, report['source_kind']), (0, 'development'))
+
+    def test_full_gate_refuses_files_hidden_from_short_status(self):
+        for flag in ('--assume-unchanged', '--skip-worktree', 'untracked'):
+            with self.subTest(flag=flag), tempfile.TemporaryDirectory() as tmp:
+                base = Path(tmp)
+                root = self.make_fixture(base)
+                if flag == 'untracked':
+                    subprocess.run(['git', 'config', '--local', 'status.showUntrackedFiles', 'no'],
+                                   cwd=root, check=True)
+                    (root / 'extra').write_text('untracked input\n')
+                else:
+                    subprocess.run(['git', 'update-index', flag, 'source'], cwd=root, check=True)
+                    (root / 'source').write_text('hidden change\n')
+                self.assertEqual(release.run_text(['git', 'status', '--short'], root), '')
+                with redirect_stderr(io.StringIO()) as err, self.assertRaises(SystemExit):
+                    self.run_fixture(root, base / 'full')
+                self.assertIn('requires a clean commit', err.getvalue())
+                code, report = self.run_fixture(root, base / 'fast', '--mode', 'fast')
+                self.assertEqual((code, report['source_kind']), (0, 'development'))
+
+    def test_optimized_python_and_nonfinite_deadlines_fail_before_dispatch(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            root = self.make_fixture(base)
+            for value, timeout, message in [('1', '60', 'disable assertions'),
+                                            ('', 'nan', 'finite'), ('', 'inf', 'finite')]:
+                with self.subTest(value=value, timeout=timeout), patch.dict(os.environ, PYTHONOPTIMIZE=value):
+                    with redirect_stderr(io.StringIO()) as err, self.assertRaises(SystemExit):
+                        self.run_fixture(root, base / 'denied', '--lane-timeout', timeout)
+                    self.assertIn(message, err.getvalue())
+
+    def test_artifact_replacement_and_addition_are_visible(self):
+        before = {'driver': {'present': True, 'sha256': 'first', 'resolved': '/one'}}
+        for field in ('sha256', 'resolved'):
+            after = {'driver': {**before['driver'], field: 'replacement'}}
+            self.assertEqual(release.artifact_issues(after, before), ['changed inventory entry: driver'])
+        self.assertEqual(release.artifact_issues(before, {}), ['new inventory entry: driver'])
+
     def test_failure_after_completion_marker_is_failure(self):
         with tempfile.TemporaryDirectory() as tmp:
             base = Path(tmp)
@@ -87,8 +141,7 @@ class ReleaseTests(unittest.TestCase):
     def test_missing_command_is_incomplete(self):
         with tempfile.TemporaryDirectory() as tmp:
             base = Path(tmp)
-            root = self.make_fixture(base)
-            (root / 'scripts/a.sh').unlink()
+            root = self.make_fixture(base, a=None)
             code, report = self.run_fixture(root, base / 'evidence')
             self.assertNotEqual(code, 0)
             self.assertEqual(report['lanes'][0]['status'], 'incomplete')
@@ -141,9 +194,41 @@ class ReleaseTests(unittest.TestCase):
                 code, report = self.run_fixture(root, base/'evidence')
             self.assertNotEqual(code, 0)
             self.assertNotEqual(report['status'], 'passed')
+            self.assertEqual(report['lanes'], [])
+
+    def install_lem_fixture(self, root):
+        package = root / 'lean_frontend/.lake/packages/LemLib'
+        package.parent.mkdir(parents=True, exist_ok=True)
+        self.make_fixture(package.parent).rename(package)
+        pin = release.run_text(['git', 'rev-parse', 'HEAD'], package)
+        (root / 'lean_frontend/lake-manifest.json').write_text(json.dumps(
+            {'packages': [{'name': 'LemLib', 'rev': pin}]}))
+        return package
+
+    def test_lem_must_be_a_clean_independent_checkout_at_the_pin(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = self.make_fixture(Path(tmp))
+            package = root / 'lean_frontend/.lake/packages/LemLib'
+            package.mkdir(parents=True)
+            self.assertIn('own checkout', release.lem_runtime_checkout(root)['error'])
+            package.rmdir()
+            self.install_lem_fixture(root)
+            self.assertNotIn('error', release.lem_runtime_checkout(root))
+            manifest = root / 'lean_frontend/lake-manifest.json'
+            good = manifest.read_text()
+            manifest.write_text(json.dumps({'packages': [{'name': 'LemLib', 'rev': '0' * 40}]}))
+            self.assertIn('differs', release.lem_runtime_checkout(root)['error'])
+            manifest.write_text('{"packages": []}')
+            self.assertIn('unique', release.lem_runtime_checkout(root)['error'])
+            manifest.write_text(good)
+            (package / 'source').write_text('modified\n')
+            self.assertIn('clean checkout', release.lem_runtime_checkout(root)['error'])
+            subprocess.run(['git', 'update-index', '--skip-worktree', 'source'], cwd=package, check=True)
+            self.assertIn('clean checkout', release.lem_runtime_checkout(root)['error'])
 
     def test_actual_inventory_rejects_lost_files_and_required_roots(self):
         for removal in ('', 'rm -rf _build/install/default/lib/cerberus/runtime lean_frontend/native',
+                        'echo replaced > lean_frontend/native/md5.o',
                         'rm _build/install/default/lib/cerberus-lib/resource'):
             with self.subTest(removal=removal), tempfile.TemporaryDirectory() as tmp:
                 base = Path(tmp)
@@ -154,7 +239,7 @@ class ReleaseTests(unittest.TestCase):
                                 '-c', 'user.email=runner-test@example.invalid', 'commit', '-qm', 'ignore fixture products'], check=True)
                 for name in [*release.REQUIRED_ARTIFACTS, '_build/install/default/lib/cerberus-lib/resource']:
                     path = root/name; path.parent.mkdir(parents=True, exist_ok=True); path.write_text('fixture artifact\n')
-                (root/'lean_frontend/.lake/packages/LemLib').mkdir(parents=True)
+                self.install_lem_fixture(root)
                 bins = base/'bin'; bins.mkdir()
                 for name in ('lem', 'ocamlc', 'dune', 'gcc', 'lean', 'elan'):
                     tool = bins/name

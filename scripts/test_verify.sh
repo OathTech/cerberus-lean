@@ -33,6 +33,8 @@
 source "$(dirname "${BASH_SOURCE[0]}")/common.sh"
 set -uo pipefail
 
+fixture_only=false
+if observation_fixture_requested "$@"; then fixture_only=true; fi
 VERBOSE=false
 [[ "${1:-}" == "-v" || "${1:-}" == "--verbose" ]] && VERBOSE=true
 
@@ -94,7 +96,12 @@ pass() { PASS=$((PASS + 1)); $VERBOSE && echo -e "${GREEN}ok${NC}   $1"; }
 # Fail-closed: a drifted pin means the recorded rows describe a program
 # the oracle no longer produces.
 # ---------------------------------------------------------------------------
-for cfile in "$VERIFY_DIR"/*.c; do
+fixtures=("$VERIFY_DIR"/*.c)
+if $fixture_only; then
+    fixtures=("$VERIFY_DIR/t1_id.c")
+    VERBOSE=true
+fi
+for cfile in "${fixtures[@]}"; do
     [[ -f "$cfile" ]] || continue
     stem=$(basename "$cfile" .c)
     pin="$VERIFY_DIR/$stem.core"
@@ -120,7 +127,7 @@ done
 # ---------------------------------------------------------------------------
 declare -A JSON_OF
 fixture_count=0
-for cfile in "$VERIFY_DIR"/*.c; do
+for cfile in "${fixtures[@]}"; do
     [[ -f "$cfile" ]] || continue
     stem=$(basename "$cfile" .c)
     fixture_count=$((fixture_count + 1))
@@ -152,6 +159,7 @@ fi
 row_count=0
 while read -r stem fname argscsv expected; do
     [[ -z "$stem" || "$stem" == \#* ]] && continue
+    if $fixture_only && [[ "$stem $fname $argscsv" != "t1_id id 5" ]]; then continue; fi
     row_count=$((row_count + 1))
     json="${JSON_OF[$stem]:-}"
     if [[ -z "$json" ]]; then
@@ -177,6 +185,12 @@ done < "$EXPECT_FILE"
 if [[ $row_count -eq 0 ]]; then
     echo "Error: no expectation rows (vacuous pass is a failure)" >&2
     exit 1
+fi
+
+if $fixture_only; then
+    echo "test_verify fixture t1_id id(5): $PASS passed, $FAIL failed"
+    [[ $fixture_count == 1 && $row_count == 1 && $PASS == 3 && $FAIL == 0 ]] || exit 1
+    exit 0
 fi
 
 # ---------------------------------------------------------------------------
@@ -316,4 +330,8 @@ fi
 echo ""
 echo "test_verify: $PASS passed, $FAIL failed ($fixture_count fixtures, $row_count call points, $corpus_fixture_count corpus fixtures, $corpus_row_count corpus points)"
 [[ $FAIL -eq 0 ]] || exit 1
+if [[ $PASS -ne 127 ]]; then
+    echo "test_verify: expected 127 passing checks in the full corpus, observed $PASS" >&2
+    exit 1
+fi
 exit 0

@@ -209,8 +209,10 @@ LEM_SRC_LEAN = $(filter-out frontend/model/core_unstruct.lem,$(LEM_SRC)) \
 # lean_impl_profile.lem (impl-profile S1, 2026-11-22): the same for the
 # implementation profile's instance reader (plain char signedness) and its
 # consumers (record lean_frontend/docs/2026-11-22_impl-profile-record.md).
+# The trace policy is read by the Lean driver alone. OCaml always records.
 LEM_SRC_LEAN_ONLY = frontend/model/lean_switches.lem \
-                    frontend/model/lean_impl_profile.lem
+                    frontend/model/lean_impl_profile.lem \
+                    frontend/model/lean_trace_mode.lem
 ####
 
 PRELUDE_SRC_DIR = ocaml_frontend/generated

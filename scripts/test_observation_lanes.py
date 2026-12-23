@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
 """Plant real lane entry points with controlled engine streams.
 
-Uses the existing corpora/bridges, explicit tiny subsets where supported,
-and both loud binary-override hooks. Verify runs its real corpus and engines;
-only call-mode output/status is altered. No tracked input or binary is edited.
+Uses the existing corpora and bridges, explicit fixtures where selected,
+and both loud binary-override hooks. Verify injects Lean faults only in
+call mode. No tracked input or binary is edited.
 """
 
 import argparse
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -25,11 +26,14 @@ LEGACY_LANES = ('bytes', 'libc_exec', 'libxml2_uri', 'immaculate', 'speclab',
                 'speclab_divmod', 'speclab_bytearr', 'speclab_list', 'speclab_tree', 'speclab_seed')
 LANES = ('exec', 'multi_tu', 'cn_coverage', 'ci_sweep', 'gcc_oracle', 'verify', *LEGACY_LANES)
 STUB = r'''#!/usr/bin/env python3
-import json, os, pathlib, re, subprocess, sys
+import hashlib, json, os, pathlib, re, subprocess, sys
 side = pathlib.Path(sys.argv[0]).name
 kind = os.environ[side.upper() + '_PLANT_KIND']
 real = os.environ['REAL_' + side.upper()]
 args = sys.argv[1:]
+if os.environ.get('PLANT_CHECK_TERMINAL') == '1' and (
+        os.environ.get('TERM') != 'dumb' or os.environ.get('NO_COLOR') != '1'):
+    raise SystemExit('ambient terminal settings reached the engine')
 if side == 'oracle' and '--exec' not in args and not (
         os.environ.get('PLANT_BRIDGE_STATUS') == '1' and kind.startswith('exit')):
     os.execv(real, [real, *args])
@@ -45,6 +49,7 @@ if os.environ.get('PLANT_REAL_EXEC') == '1':
     if os.environ.get('PLANT_ONLY_CRASH') == '1' and side == 'lean' and not any(
             pathlib.Path(a).name == 'g2-memcmp-uninit.json' for a in args):
         kind = 'good'
+original = (out, err, rc)
 if kind == 'switch_report':
     # The production driver reports its switch set once, after execution
     # returns (a panic's envelope stays intact). The plant REPLACES that one
@@ -94,10 +99,101 @@ elif kind in ('refusal', 'different_refusal'):
     rc = 1
 elif kind != 'good':
     raise SystemExit('unknown plant kind')
+# An override banner only proves that the stub started. Record which
+# invocation actually changed the observation, outside either engine stream.
+if original != (out, err, rc):
+    target = args[args.index('--batch') + 1] if '--call' in args else args[-1]
+    witness = {'side': side, 'kind': kind, 'call': '--call' in args,
+               'target': pathlib.Path(target).name, 'status': rc,
+               'stdout': hashlib.sha256(out).hexdigest(),
+               'stderr': hashlib.sha256(err).hexdigest()}
+    with open(os.environ['PLANT_EFFECTS'], 'a') as log:
+        print(json.dumps(witness), file=log)
 sys.stdout.buffer.write(out)
 sys.stderr.buffer.write(err)
 sys.exit(rc if rc >= 0 else 128 - rc)
 '''
+
+
+def check_lane_result(directory, lane, name, returncode, expected_accept):
+    """A later harness crash must not count as a successful rejection."""
+    # The CI sweep is a report. A complete row with different stdout is a
+    # successful run, while a protocol error stops before writing the row.
+    completed_diff = lane == 'ci_sweep' and name == 'bytes'
+    expected_status = 0 if expected_accept or completed_diff else 1
+    if returncode != expected_status:
+        raise ValueError(f'expected lane exit {expected_status}, got {returncode}')
+    if lane == 'ci_sweep':
+        lines = (directory / 'scoreboard/ci.tsv').read_text().splitlines()
+        rows = [line.split('\t', 3) for line in lines if not line.startswith('#')]
+        expected = ['MATCH'] if expected_accept else ['STDOUT_DIFF'] if completed_diff else []
+        if any(len(r) != 4 or r[0] != 'ci' for r in rows) or [r[2] for r in rows] != expected:
+            raise ValueError(f'expected CI classifications {expected}, saw {rows}')
+
+
+def mutation_witnesses(directory, lane, okind, lkind, fixture_only):
+    """Require a changed stream or exit from each injected engine."""
+    log = directory / 'effects.jsonl'
+    effects = [json.loads(line) for line in log.read_text().splitlines()] if log.exists() else []
+    required = {(side, kind) for side, kind in [('oracle', okind), ('lean', lkind)]
+                if kind != 'good' and not (lane == 'gcc_oracle' and side == 'oracle')}
+    observed = {(row['side'], row['kind']) for row in effects}
+    if required != observed:
+        raise ValueError(f'wrong engine mutations: expected {sorted(required)}, saw {sorted(observed)}')
+    if lane == 'verify' and any(r['side'] == 'lean' and not r['call'] for r in effects):
+        raise ValueError('verify injection reached Lean outside call mode')
+    if fixture_only and effects:
+        targets = {row['target'] for row in effects}
+        if lane == 'verify':
+            expected = {'t1_id.c', 'wrap_id_5.c'} if okind != 'good' else {'t1_id.json'}
+        elif lane == 'libc_exec':
+            expected = {'002-puts.c' if okind != 'good' else '002-puts.json'}
+        elif lkind.startswith('crash_'):
+            expected = {'g2-memcmp-uninit.json'}
+        elif lkind == 'bytes':
+            expected = {'d3-s3-alignas-enum.json'}
+        else:
+            suffix = '.c' if okind != 'good' else '.json'
+            expected = {stem + suffix for stem in ('g2-memcmp-uninit', 'd3-s3-alignas-enum')}
+        if targets != expected:
+            raise ValueError(f'wrong injection targets: expected {sorted(expected)}, saw {sorted(targets)}')
+    return effects
+
+
+class MissingInjection(ValueError):
+    """The target capture has no matching record from the stub."""
+
+
+def check_crash_capture(directory, name, effects):
+    """A warning elsewhere cannot establish what happened on this row."""
+    target = 'g2-memcmp-uninit'
+    captures = list((directory / 'raw').rglob(target + '.l'))
+    if len(captures) != 1:
+        raise ValueError(f'expected one {target} Lean capture, got {len(captures)}')
+    f = captures[0]
+    out, err = f.read_bytes(), f.with_suffix('.lerr').read_bytes()
+    rc = int(f.with_suffix('.l.status').read_text())
+    matches = [row for row in (f.parent/'baseline.new').read_text().splitlines()
+               if row.startswith(target + ' ')]
+    expected = {'crash-model': 'MATCH | L=CRASH', 'crash-legacy': 'MATCH | L=CRASH',
+                'crash-invariant': 'INVARIANT | L=INVARIANT'}.get(name, 'INVALID | L=INVALID')
+    if matches != [target + ' ' + expected]:
+        raise ValueError(f'{target} expected {expected}, saw {matches}')
+    if effects != [{'side': 'lean', 'kind': name.replace('-', '_'), 'call': False,
+                    'target': target + '.json', 'status': rc,
+                    'stdout': hashlib.sha256(out).hexdigest(),
+                    'stderr': hashlib.sha256(err).hexdigest()}]:
+        raise MissingInjection(f'{target} capture does not match the {name} injection')
+    decoded = obs.decode_stop(out, err, rc)
+    if name == 'crash-legacy' and (rc != 134 or out or decoded.problems or decoded.stops or
+                                   [p.payload for p in decoded.legacy_panics] != [b'old failure']):
+        raise ValueError('missing legacy panic on target')
+    if name in ('crash-model', 'crash-invariant'):
+        wanted = ('UPSTREAM_CRASH', 'CerbMem.memcmpByte', 'non-integer byte') if name == 'crash-model' else (
+            'INVARIANT', 'plant.guard', 'guard failed')
+        found = [(e.stop.kind, getattr(e.stop, 'site', None), e.stop.detail) for e in decoded.stops]
+        if rc != 1 or decoded.problems or decoded.legacy_panics or found != [wanted]:
+            raise ValueError(f'expected {wanted} on target, saw {found}')
 
 
 def stop_policy_plants(outdir):
@@ -106,6 +202,8 @@ def stop_policy_plants(outdir):
     The full immaculate entry-point plants below additionally check that the
     unconditional invariant veto prevents baseline acceptance.
     """
+    if not __debug__:
+        raise SystemExit('stop policy requires Python assertions. Remove -O and PYTHONOPTIMIZE')
     outdir.mkdir(parents=True, exist_ok=True)
     source = (ROOT / 'scripts/test_immaculate.sh').read_text()
     functions = source[source.index('verdict() {'):source.index(': > "$OUTPUT_DIR/baseline.new"')]
@@ -234,6 +332,8 @@ def main():
     parser.add_argument('--out', help='retain logs, raw captures and JSON report here')
     parser.add_argument('--plant', action='append', help='run only these named plants in selected lanes')
     parser.add_argument('--stop-policy-only', action='store_true', help='focused PNVI/immaculate stop-policy plants')
+    parser.add_argument('--fixtures', action='store_true',
+                        help='use named verify, libc and immaculate inputs for fault injection')
     args = parser.parse_args()
     outdir = Path(args.out).resolve() if args.out else Path(tempfile.mkdtemp(prefix='observation-lanes-', dir=ROOT / '.tmp'))
     outdir.mkdir(parents=True, exist_ok=True)
@@ -303,12 +403,14 @@ def main():
             variants = [v for v in variants if v[0] in args.plant]
         for name, okind, lkind in variants:
             case_dir = outdir / f'{lane}.{name}'
-            case_dir.mkdir(exist_ok=True)
+            case_dir.mkdir()
             case_env = dict(env, ORACLE_PLANT_KIND=okind, LEAN_PLANT_KIND=lkind,
+                            PLANT_EFFECTS=str(case_dir / 'effects.jsonl'),
                             CERB_OBSERVATION_DIR=str(case_dir / 'raw'))
             if name == 'ambient-term':
                 case_env['TERM'] = 'xterm-256color'
                 case_env.pop('NO_COLOR', None)
+                case_env['PLANT_CHECK_TERMINAL'] = '1'
             if lane == 'exec':
                 flags = [str(fixture)]
                 if name.startswith('ub-'):
@@ -335,6 +437,9 @@ def main():
                     case_env['PLANT_ONLY_CRASH'] = '1'
                 if lane == 'bytes':
                     case_env['PLANT_BRIDGE_STATUS'] = '1'
+            fixture_only = args.fixtures and lane in ('verify', 'libc_exec', 'immaculate')
+            if fixture_only:
+                flags = ['--observation-fixture']
             command = [str(ROOT / 'scripts' / f'test_{lane}.sh'), *flags]
             result = subprocess.run(command, cwd=ROOT, env=case_env, capture_output=True)
             (case_dir / 'stdout').write_bytes(result.stdout)
@@ -346,14 +451,10 @@ def main():
                 # that the richer bytes survive, rather than pretend it is a
                 # second full-output oracle.
                 expected_accept = True
-            if lane == 'ci_sweep':
-                tsv = case_dir / 'scoreboard/ci.tsv'
-                accepted = tsv.exists() and '\tMATCH\t' in tsv.read_text()
-                observed = tsv.read_text().strip() if tsv.exists() else text[-800:]
-            else:
-                accepted = result.returncode == 0
-                observed = text[-1400:]
-            valid = accepted == expected_accept and 'PLANT MODE' in text
+            observed = text[-1400:]
+            valid = 'PLANT MODE' in text
+            if fixture_only:
+                valid = valid and 'OBSERVATION FIXTURE:' in text
             if expected_accept:
                 if lane in ('exec', 'cn_coverage'):
                     valid = valid and bool(re.search(r'^\[[0-9]+/[0-9]+\] (?:MATCH|REJECT_MATCH) ', text, re.M))
@@ -362,15 +463,18 @@ def main():
                 elif lane == 'gcc_oracle':
                     valid = valid and bool(re.search(r'^\[1/1\] AGREE ', text, re.M))
                 elif lane == 'verify':
-                    valid = valid and '127 passed, 0 failed' in text
+                    valid = valid and ('t1_id id(5): 3 passed, 0 failed' if fixture_only else
+                                       '127 passed, 0 failed') in text
                 elif lane == 'bytes':
                     valid = valid and 'exec_match=9 neg_pinned=5 fail=0' in text
                 elif lane == 'libc_exec':
-                    valid = valid and 'ALL MATCH RECORDED BASELINE' in text
+                    valid = valid and ('002-puts fixture matches the recorded baseline' if fixture_only else
+                                       'ALL MATCH RECORDED BASELINE') in text
                 elif lane == 'libxml2_uri':
                     valid = valid and 'GATE PASS:' in text
                 elif lane == 'immaculate':
-                    valid = valid and 'OK: lane matches the committed baseline' in text
+                    valid = valid and ('OK: both immaculate fixtures match the committed baseline' if fixture_only
+                                       else 'OK: lane matches the committed baseline') in text
                 elif lane.startswith('speclab'):
                     valid = valid and f'test_{lane}: PASS' in text
             elif lane == 'verify':
@@ -393,6 +497,23 @@ def main():
                 valid = valid and 'FAIL: INVARIANT in g2-memcmp-uninit (oracle CRASH)' in text
             else:
                 valid = valid and 'OBSERVATION ERROR' in text
+            try:
+                check_lane_result(case_dir, lane, name, result.returncode, expected_accept)
+                effects = mutation_witnesses(case_dir, lane, okind, lkind, fixture_only)
+                if lane == 'immaculate' and name.startswith('crash-'):
+                    check_crash_capture(case_dir, name, effects)
+                if lane == 'immaculate' and name == 'ambient-term':
+                    # The genuine crash matches the baseline with no injection.
+                    # Neither positive plant may pass on that evidence alone.
+                    for missing in ('crash-legacy', 'crash-model'):
+                        try:
+                            check_crash_capture(case_dir, missing, effects)
+                        except MissingInjection:
+                            continue
+                        raise ValueError(f'accepted disabled {missing} injection')
+            except (OSError, ValueError) as exc:
+                valid = False
+                observed += f'\\nTarget check failed: {exc}'
             if name == 'crash-legacy':
                 valid = valid and 'legacy, origin unattributed' in text and 'SHARED_CRASH' not in text
             if lane == 'gcc_oracle' and name == 'bytes':

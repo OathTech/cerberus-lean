@@ -56,6 +56,23 @@ if ! command -v lem >/dev/null 2>&1; then
     exit 2
 fi
 
+# Check for the fixture flag in the three suites with named inputs.
+# Reject combinations in either order before any baseline can be written.
+observation_fixture_requested() {
+    local option
+    for option in "$@"; do
+        [[ "$option" == --observation-fixture ]] || continue
+        if [[ $# != 1 || "${SKIP_BUILD:-}" != 1 ||
+              -z "${CERB_LEAN_BIN_OVERRIDE:-}" || -z "${CERB_ORACLE_BIN_OVERRIDE:-}" ]]; then
+            echo "ERROR: --observation-fixture requires both plant overrides, SKIP_BUILD=1 and no other options" >&2
+            exit 2
+        fi
+        echo "OBSERVATION FIXTURE: testing the lane on named inputs only" >&2 || exit 2
+        return 0
+    done
+    return 1
+}
+
 # Binary paths
 CERBERUS_BIN="$PROJECT_ROOT/_build/default/backend/driver/main.exe"
 CERBERUS_LEAN_BIN="$PROJECT_ROOT/lean_frontend/.lake/build/bin/cerberus-lean"

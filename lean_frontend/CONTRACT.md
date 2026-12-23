@@ -29,12 +29,11 @@ The outcome protocol reports stop metadata within these four outcomes; it does
 not add another permitted result. Migrated refusals expose `REFUSAL`, migrated
 hand-written mirrors expose `UPSTREAM_CRASH` with pinned upstream attribution,
 and port guards expose `INVARIANT` (a defect, even when the oracle crashes).
-Generated envelope-less panics and the unmigrated D11/D12/D13/D16 refusal sites (the
-shared desugarer's union-initializer and anonymous-member `error`s, the shared
-elaborator's compound-assignment `error` sites and the shared formatter's five `error` classes
-of D16) remain
-legacy, origin unattributed: their refusal semantics are unchanged, but the
-generic decoder cannot attribute them as REFUSAL; the
+The generic decoder leaves generated envelope-less panics and several shared
+refusals unattributed. These include the desugarer's union-initializer and
+anonymous-member errors (D11 and D12), the elaborator's compound-assignment,
+atomic and initializer errors (D13, D23 and D24), and the formatter's five
+error classes (D16). The decoder cannot label them as REFUSAL. The
 [migration map](docs/2026-10-20_outcome-protocol-register-migration.tsv) names
 the shared-desugarer mapping mover. The two D10 memory-model refusals expose
 REFUSAL with boundary `memory` since 2026-10-26 (quotation hygiene Q3, the
@@ -107,7 +106,9 @@ feature-attributed; each refusal has a witness), **OUT OF SCOPE** (not an input 
 | Union initializers whose member designator names a member other than the first, item U (tray 59 (a)): upstream's live initializer desugarer `desugaring_init.lem` `constructValue_aux` builds EVERY braced union initializer as the FIRST member whatever the designators say (its own `TODO: this is only correct if the first member was the one initialised` and level-0 print `constructValue_aux: is WRONG for union ==> always assigning the first member`; the init-map key `Elem_union` carries no member identity), so `union U { int i; unsigned char c[4]; } u = { .c = {1,2,3,4} }` answered 0 on both engines where gcc gives 104 | **REFUSED** (D11) in both engines, in the SHARED desugarer's `moveTo_aux` Union arm — the one place the designated member is decidable — when a member designator on a union names a non-first member: at any depth, any storage class, arrays of unions, nested unions, compound literals, a union inside a struct; the text names the union, the designator and the first member, C17 6.7.9#17-19, upstream's TODO and print, and that the fork refuses rather than decides — `Desugaring_init.moveTo_aux: refused - union initializer designating a member other than the first (union U: designator .c, first member i); …`; oracle `Cerb_debug.error` (`internal error: <text>` + uncaught `Failure`, exit 125); Lean `failwithI` (abort under `LEAN_ABORT_ON_PANIC=1`, exit 134), the texts byte-identical. Positional and first-member-designated initializers (incl. mixing with the first member only, `{ 9, .a = 2 }` → 2), `{ 0 }` on a smaller first member (read back as Unspecified, both engines) and a union inside a struct initialised positionally or at its first member are UNCHANGED and agree with the oracle; the anonymous-union-in-struct path, which this refusal never reached (upstream splices the anonymous union's members into the enclosing struct), is REFUSED since 2026-10-26 by D12 at the member's declaration | `scripts/check_union_init_refusals.sh` (row 1): 14 witnesses with the two engines' texts compared byte for byte, 11 controls (the anonymous-union control retired 2026-10-26, its shape a D12 witness), 1 gap control (the struct-from-struct-variable rejection unchanged on both), 5 plants | tray 59 (b) stays as upstream has it: a struct/union VALUE as a member initializer and a designated union compound literal in the initializer position are constraint violations on both engines (gcc accepts); tray 59 (c), the flattened anonymous union, is D12's class |
 | Anonymous struct/union members, the upstream-uncertainty survey's cluster A (tray 60): a struct-declaration with no declarator whose type specifier is a tagless struct/union (C17 6.7.2.1#13) — upstream's `desugar_struct_declaration` (cabs_to_ail.lem; pristine b9aeedcb4 :2697) splices the anonymous member's members flat into the containing aggregate's member list, under its own `this may be WRONG ==> anonymous Struct/Union` prints, so the member loses its own storage: wrong `sizeof`/offsets (`struct S { union { int b; char c; }; }` is 8, gcc 4), no aliasing between an anonymous union's members, brace-elided initializers one slot late (`{1, 2, 3}` over `int a; union { int b; char c; }; int d;` gives a=1, c=2... d=0), false UB081/UB036/pointer-equality verdicts — 25 silent-wrong probes, both engines and pristine agreeing; designated initializers naming the members were the one shape that answered right, by name lookup alone | **REFUSED** (D12) in both engines, in the SHARED desugarer's `desugar_struct_declaration` at the member's DECLARATION (whether or not the type is ever used; nested members refuse at the innermost; a typedef'd tagless specifier used bare, block scope, compound literals, `_Alignas` all refuse): a Lem `error` with one text naming the member's kind, C17 6.7.2.1#13, upstream's splice site and doubt, and that the fork refuses rather than decides — `Cabs_to_ail.desugar_struct_declaration: refused - anonymous union member (a struct-declaration with no declarator whose type specifier is a tagless union; C17 6.7.2.1#13); upstream splices its members into the containing aggregate's member list (…) - the fork refuses rather than decides (survey cluster A, tray 60, 2026-10-26)`; oracle `Cerb_debug.error` (`internal error: <text>` + uncaught `Failure`, exit 125); Lean `failwithI` (abort under `LEAN_ABORT_ON_PANIC=1`, exit 134), the texts byte-identical. The same shapes with NAMED members (`union { … } u;`, a named struct inside a struct, a tagless type WITH a declarator, a tagless file-scope object) are UNCHANGED and agree with the oracle; a TAGGED struct without a declarator, a typedef'd tagged specifier and `int;` stay the pre-existing 6.7.2.1#2 constraint violation | `scripts/check_anonymous_members_refusal.sh` (row 1): 29 witnesses, each pinning its WHOLE text (kind word included) on both engines and comparing them byte for byte, 10 named-member controls, 3 gap controls, 5 plants | a refusal, not an implementation: an anonymous member with its own storage and member-path lookup through it is upstream's feature to build (tray 60 asks for it); every `union { … };` inside a struct — kernel-style C — now refuses, which is the point; both texts remain envelope-less at this delivery (legacy stop under the outcome protocol, as D10/D11) |
 | Arithmetic typing of integer `<<=` and `>>=` (D22) | SUPPORTED. The promoted left operand determines width and signedness. The count is promoted independently. | `tests/coverage/compound/compound-013` through `022`, Tier A row 3 and Tier B row 10 | D13 also applies to the destination and operands of a shift. |
-| Compound assignments and prefix increments or decrements (D13, [tray 61](docs/upstream-tray/61-compound-assignment-duplicates-left-operand.md)) | **REFUSED** for syntactic side effects in the left operand, observable address inputs, a potentially competing call that could write the destination or an address input, or another initializer's store when the address depends on a load. | `scripts/check_compound_assignment_refusal.sh --selftest` (row 1) pins both engines' diagnostics and controls under both conventions. | Conservative, including external calls on visible objects and possible aliases. A volatile destination alone is allowed. [Scope and migration](docs/2026-12-22_consumer-note-compound-assignment.md). |
+| Compound assignments and prefix increments or decrements (D13, [tray 61](docs/upstream-tray/61-compound-assignment-duplicates-left-operand.md)) | **REFUSED** for syntactic side effects in the left operand, observable address inputs, a potentially competing call that could write the destination or an address input, a peer initializer that may access the destination, or a peer store when the address depends on a load. | `scripts/check_compound_assignment_refusal.sh --selftest` (row 1) pins both engines' diagnostics and controls under both conventions. | Conservative, including external calls on visible objects and possible aliases. A volatile destination alone is allowed. [Scope and migration](docs/2026-12-22_consumer-note-compound-assignment.md). |
+| Atomic values in sequential mode (D23, [tray 106](docs/upstream-tray/106-atomic-value-conversion.md)) | Scalar initialization, fixed arguments, returns and explicit stores use assignment conversion. **REFUSED** for atomic postfix updates reaching translation and for uncertain qualifications in array decays and conditionals. | `tests/coverage/atomic` and the row 1 refusal checks. | No concurrent execution claim. Only the existing constant order forms are recognized. |
+| Array and struct initializer order (D24, [tray 107](docs/upstream-tray/107-initializer-list-order.md)) | **REFUSED** if sibling expressions have potentially interfering accesses in the typed check. | `scripts/check_compound_assignment_refusal.sh --selftest` | Conservative around calls, aliases and observable accesses. No general initializer scheduling guarantee. |
 | Formatted output — the `printf` family's conversion model (`frontend/model/formatted.lem`, the Core builtins `printf`/`vprintf`/`vsnprintf` run; the true-bug audit of 2026-11-04 rows 16, 26, 27 and §4 items 1, 3, 10): upstream's parser accepted only `%f` of the floating conversions and no `L` modifier, so a conforming `printf("%e", 3.5)` was reported as `Invalid_format` UB (a silently wrong verdict; tray 68); a `*` field width or precision, `%n`, `%ls` and `%lc` died with uncaught internal errors on conforming calls (tray 26); `%jd` of an `intmax_t` and `%zd`/`%tu` of the types 7.21.6.1#7 names were a false UB153b (the argument's type normalised through the alias table, the expected side not; tray 69); `snprintf` returned the truncated length, 0 without formatting at `n = 0`, and crashed on a format whose conversion reports UB (tray 16); the `0` flag padded in front of the sign and the `0x` base and over an infinity, `#` dropped `%f`'s decimal point (tray 70); a length modifier other than `l` with `%s` crashed | **REFUSED** (D16) in both engines by generation, one attributed text per class, the D11/D12/D13 form (a pure Lem `error`: oracle `internal error: <text>` + uncaught `Failure`, exit 125; Lean `failwithI`, abort 134; the texts byte-identical): every floating conversion other than `%f`/`%lf` and the `L` modifier (`Formatted.convert: refused - the %e conversion is not implemented (C17 7.21.6.1#8: …) … (upstream-tray report 68, 2026-11-07)`, the conversion named with its modifier), `%n`, `%ls` and `%lc` (`… refused - the %n conversion …` / `… the %ls conversion …` / `… the %lc conversion …`, tray 26), a `*` argument that is an unspecified value (`Formatted.printf_aux: refused - a * field width or precision whose int argument is an unspecified value …`), and a `%%` specification carrying a `*` width or precision (`%*%`: `Formatted.printf_aux: refused - a %% conversion specification carrying a * field width or precision (C17 7.21.6.1#8: 'The complete conversion specification shall be %%', so the form is undefined behaviour, 4#2); …` — 7.21.6.1#8 makes the form UB, upstream crashed on it, and the first version of this slice consumed the argument and padded, an invented value the pre-merge review's P2-1 struck); the parser accepts the full 7.21.6.1#7-#8 syntax, and a format that does not parse stays `Invalid_format` (7.21.6.1#9). **FIXED** (D16, fork-ahead deltas of the first kind) where the standard is explicit: a `*` width/precision is read from an `int` argument before the converted one (7.21.6.1#5: a negative width is the `-` flag and its magnitude, a negative precision is omitted; `UB153a` without an argument, `UB153b` when it is not an `int`); the `j`/`z`/`t` tests normalise the expected side through the alias table too, uniformly, in either signedness (upstream's `l`/`ll` laxity kept); `snprintf` returns the would-be length, formats at `n = 0` and passes a format's UB verdict through (7.21.6.5#2-#3); the `0` flag pads after the sign / base and spaces an infinity, `#` keeps `%f`'s point (7.21.6.1#6); a non-`l` modifier with `%s` is `UB158` (7.21.6.1#7). UNCHANGED, upstream's judgement: the strict 7.21.6.1#9 reading of `%x`/`%u`/`%d` with a wrong-signedness `int` argument and of a `long` for `%d` (tray 27), the `DUMMY` verdicts for `+` on an unsigned conversion and a modifier other than `l` on `%c`, the padded `%5%` (a literal width on `%%`, upstream's arm under its own TODO), the space flag applied to an unsigned conversion, the `%s`-of-a-non-pointer crash (UB input); `%f` of a NaN stays the Lean refusal; every other integer, character, string and `%f` conversion with its flags, widths, precisions and modifiers answers as before (= gcc) | `scripts/check_printf_refusals.sh`: row 1 runs its 32-program CORE (every refusal and fixed class once, the plants), Tier B row 15 (`--full`) the whole matrix — 161 programs in libc mode (4 nolibc controls) — 18 refusals pinned whole on both engines, 101 rows pinned to gcc 13's line on both engines, 3 to the fork's declared lines with gcc's beside, 38 UB rows with the verdict pinned and the location projected (N4), the NaN gap control; pristine `c3ff8c53f`'s lines the negative control (75 moved); 6 plants | a refusal, not an implementation, for the seven floating conversions, `L`, `%n` and the wide conversions (queued in TODO with a size); the refusal sites are envelope-less at this delivery (legacy stops under the outcome protocol, as D11/D12/D13); in libc mode a format UB is located inside the library's `vfprintf` on the oracle and at `<unknown location>` on Lean (N4, as D15); `%f` of `-0.0` prints `0.000000` on both engines — the sign is lost by the negation before the formatter (an arithmetic question, filed as a related finding of tray 70, not changed) |
 | Core dynamics (driver, reduction, pure eval) | SUPPORTED | Tier A/B lanes, pristine 835/28/7/2, gcc oracle, csmith corpus | none known; this is where the report found nothing |
 | Concrete memory model | SUPPORTED | CerbMem mirror with cites; immaculate lane; allocator soundness theorem | the SC receipt buffer is disabled by default (WP0) |
@@ -116,7 +117,7 @@ feature-attributed; each refusal has a witness), **OUT OF SCOPE** (not an input 
 | libc (the oracle's libc.co, loaded) | functions written in C (`runtime/libc/src/*.c`): SUPPORTED — they run through the same Core semantics as user code — but thinly tested (§3.2); the 36 **builtins** of `runtime/libcore/std.core` (hand-implemented in each engine): one state each, §3.1 (D4) | libc_exec lane, libxml2 lanes | a UB raised inside a libc C body is reported at `<unknown location>` by Lean and at the libc source location by the oracle (VALIDATION §3, Z1-A1: an open bug with a named mover) |
 | Filesystem (CerbFS) | **REFUSED** (D2) — every filesystem operation, including `read` on any fd; `write`/`vprintf` on fds 1/2 are served (the driver routes them to the stdout/stderr records, never reaching CerbFS) | `zd-fs-*`, `zd-f1-truncate-negative-length`, `zd-z2f01-lseek-whence` pinned refusals | none |
 | Standard input / environment / argv | stdin REFUSED (every read reaches CerbFS, D2; the oracle models an empty stdin); `getenv` served by libc C code; argv SUPPORTED | `zd-fs-stdin-read` pinned refusal; argv lane (5 programs) | UTF-8 `--args` unmeasured |
-| Concurrency (threads, atomics, Epar, C11 model) | REFUSED at the CLI flag; default-mode atomics and `{-{ ||| }-}` SUPPORTED as the oracle's sequential reading | `refuseFlag`; served-surface audit: 15 default-mode probes agree, `statically_satisfied` has no generated caller | none |
+| Concurrency (threads, atomics, Epar, C11 model) | REFUSED at the CLI flag; default-mode atomics (subject to D23) and `{-{ ||| }-}` use the sequential reading | `refuseFlag`; served-surface audit: 15 default-mode probes agree, `statically_satisfied` has no generated caller | none |
 | Semantics switch `PNVI_ae_udi` (`--switches=PNVI_ae_udi`) | SUPPORTED (2026-10-07), matched against the oracle under the same switch | `scripts/test_pnvi.sh` (Tier A row 14): upstream's 44 PNVI litmus files exhaustive, `tests/minimal` under the switch, the pKVM census drivers; `check_cli_refusals.sh` (acceptance + one agreement witness) | the pKVM allocator drivers are compared in `--first` only (their exhaustive sets exceed the 4G cap on the oracle: outside §1, §2); the refused arms below |
 | PNVI-ae-udi arms upstream itself leaves as crashes, debug prints or self-declared wrong code | **REFUSED** (class (c), [USER 2026-10-05]): `PNVI_ae_udi refusal (unsupported upstream arm): R-PNVI-nn: …`, exit 134. R-PNVI-01 `combine_prov` on a symbolic byte (impl_mem.ml:390-394; -01b `provs_of_bytes`, shadowed), -02 `find_overlaping`'s `assert false`, -03 its dropped third candidate, -04 `lookup_iota`'s `Not_found`, -05 `abst`'s "This is wrong" arm, -06 pure `array_shift_ptrval` on a symbolic pointer, -07 `case_ptrval` on a symbolic pointer, -08 `diff_ptrval`'s invariant failure, -10 the stdout-printing arm of `eff_array_shift_ptrval` | lane witnesses (`test_pnvi.sh`, each a registered `REFUSAL` row, never agreement): -01 by 4 upstream litmus files where the oracle crashes; -05 (`tests/pnvi_refusals/r05-…`, the oracle answers through the flagged arm), -06 (`r06-memcpy-symbolic-source.c`), -07 (`r07-call-through-symbolic-pointer.c`) where the oracle crashes; -01b, -02, -03, -04, -08, -10 by compile-time pins (`test/Unit/PnviArmsTest.lean`) — no C witness found. Reach: -01b, -02, -04 unreachable by invariant and -03 UNKNOWN (reviewed rows of `scripts/failure_reach_register.txt`); -08 and -10 are monadic refusals (`pnviRefuseM` inside an `ND` body). Their shared message leaf is reachable through other callers. The two arms individually remain UNREVIEWED (no separate register row, -10's arm is never taken on any litmus or pKVM trace, MEASURED, design §G R16 — a measurement, not a reach argument) | R-PNVI-09 (`eff_array_shift_ptrval`'s `PVfunction` arm) is a DEFAULT-path site and stays a mirrored fail-stop with the other default-path look-alikes (design §H.1), pending the queued default-path consistency review |
 | Non-default memory models (symbolic, VIP, CHERI), every other switch (plain PNVI, PNVI_ae, strict reads, strict pointer arithmetic, …) and `--iso` | REFUSED at the CLI | `judgeSwitches` / `refuseSwitches` / `refuseFlag` (`check_cli_refusals.sh`), incl. R-PNVI-11 (an override in one list) and R-PNVI-12 (an unknown name), where the oracle ignores the name and runs on | none |
@@ -336,14 +337,15 @@ witnesses and are not "thinly tested": they do not answer.
     surrounding typed Ail. It refuses a volatile or atomic read used to
     compute the address, even without a call. It tracks possible
     volatile reads of array elements across the loss of qualifiers in
-    array decay. Merely computing the address of such an element
-    does not read it. It refuses a call that
+    array decay. The check includes a possibly qualified array
+    member of a temporary aggregate. Computing an element address
+    alone does not read the element. It refuses a call that
     might write the destination or an input to its address, including
     calls in other unsequenced operands, arguments, the function
-    designator and peer initializers. A separate initializer containing
+    designator and peer initializers. A sibling initializer containing
     a store suffices when locating the destination requires a load.
-    General [initializer ordering](docs/upstream-tray/107-initializer-list-order.md)
-    remains open. Comma, logical operators and conditional expressions
+    A sibling that may read or write the destination also suffices,
+    even at a fixed address. D24 checks initializer order separately. Comma, logical operators and conditional expressions
     order their operands or select one branch. A call body follows
     its arguments. The context check skips unevaluated operands and
     follows only the selected generic association.
@@ -357,7 +359,9 @@ witnesses and are not "thinly tested": they do not answer.
     known callees. Dead code and apparent aliases can trigger refusals.
     This is a conservative check for the listed patterns, without a
     general guarantee about pointers, extensions, atomic operations
-    or concurrency.
+    or concurrency. A call that only accesses a different volatile
+    object need not be rejected by D13. The contract does not cover
+    a complete trace of volatile accesses.
   - These checks apply to every `op=` and to prefix `++` and `--`.
     Ordinary assignment and postfix operations use separate paths.
     A volatile lvalue `v += 2` alone does not duplicate a volatile load.
@@ -709,3 +713,52 @@ witnesses and are not "thinly tested": they do not answer.
   [shared expansion](docs/upstream-tray/61-compound-assignment-duplicates-left-operand.md#when-a-call-interrupts-a-compound-assignment).
   [Evidence and scope](docs/2026-12-21_compound-shifts-record.md).
   D21 remains reserved for the separate array-qualifier work.
+
+- **D23 — convert atomic values and refuse unsupported updates or array decays**
+  ([AGENT 2026-12-23], [tray 106](docs/upstream-tray/106-atomic-value-conversion.md)).
+  Scalar initialization, including arithmetic compound literals, and
+  explicit atomic stores use the corresponding value type for assignment
+  conversion. So do fixed parameters and function returns, even if the
+  caller discards the result. This applies within the returning function.
+  Some uses of atomic-typed call results still fail type checking.
+  Keep the atomic object and order on the store. Evaluate
+  each argument once and preserve unsequenced conflicts. Check the
+  store target's qualifiers, including direct decay of lvalue arrays
+  of atomic elements. Refuse qualified decay through further array
+  dimensions or by-value aggregate members containing atomic objects.
+  A temporary array has no qualifier slot in the intermediate type.
+  Refuse its decay when an atomic subobject could be exposed, including
+  for reads. The check stops at pointers. For conditional expressions,
+  combine both pointers' referenced qualifiers (C17 6.5.15 ¶6).
+  If both pointers refer to arrays but the model gives them different
+  qualifier fields, refuse the conditional. D21's general array question
+  stays separate.
+  The result of assignment or postfix update has the non-atomic value
+  type, including in an unevaluated generic selection.
+
+  Invalid combinations of a recognized order and an executed store or
+  load give UB205 or UB206. A constant outside the order encoding is
+  refused at translation. An atomic postfix update reaching translation
+  is also refused, including floating and pointer operands. The ordinary
+  update cannot express a sequentially consistent atomic read-modify-write.
+  This decision adds no concurrent or general atomic arithmetic support.
+
+- **D24 — refuse potentially interfering initializer expressions**
+  ([AGENT 2026-12-23], [tray 107](docs/upstream-tray/107-initializer-list-order.md)).
+  C17 6.7.9 ¶23 requires each initializer expression to finish before
+  another starts. The current Core expansion can interleave them.
+  The typed pass compares distinct array or struct initializer subtrees.
+  It flags a store against a possible read or write of the same object,
+  a call against a load, store or call, and observable accesses on both
+  sides, even to distinct volatile or atomic objects. It keeps accesses
+  inside an immediately read ordinary arithmetic compound literal,
+  including when the destination adds an atomic conversion wrapper.
+
+  Unknown addresses may alias. An apparently pure call can be refused.
+  The typed check gives the more specific D13 diagnosis priority.
+  Ordinary unsequenced operands still follow the existing UB rules.
+  This guard neither chooses a scheduling order nor establishes that
+  all remaining programs have the right set of executions. D23 and D24
+  translation refusals use the same raw stop path as D13. Earlier
+  parsing and typing constraints still apply. See the [combined
+  candidate](docs/2026-12-23_customer-candidate.md) for the controls.

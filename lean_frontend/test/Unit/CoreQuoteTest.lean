@@ -4,7 +4,7 @@ import CerbQuote
 
 /- Whole-file representation test. The visitor below is derived from datatype
    declarations independently of CerbQuote. It preserves all constructor
-   arguments except Fmap closures, whose elaborated syntax is checked separately.
+   arguments except Fmap and Fset closures, whose elaborated syntax is checked separately.
    These executable instruments are outside the semantics execution cone. -/
 namespace CoreQuoteTest
 open Lean
@@ -45,7 +45,7 @@ partial def census (s : Shape) (counts : Std.HashMap String Nat := {}) : Std.Has
 mutual
 partial def view0 (x : generic_file Unit core_run_annotation) : Shape :=
   match x with
-  | .mk a0 a1 a2 a3 a4 a5 a6 a7 a8 a9 a10 a11 => .node "generic_file.mk" #[(view1 a0), (view11 a1), (view12 a2), (view57 a3), (view59 a4), (view145 a5), (view148 a6), (view59 a7), (view152 a8), (view156 a9), (view165 a10), (view168 a11)]
+  | .mk a0 a1 a2 a3 a4 a5 a6 a7 a8 a9 a10 a11 => .node "generic_file.mk" #[(view1 a0), (view11 a1), (view12 a2), (view57 a3), (view59 a4), (view147 a5), (view150 a6), (view59 a7), (view154 a8), (view158 a9), (view167 a10), (view170 a11)]
 partial def view1 (x : Option sym) : Shape :=
   match x with
   | .none  => .node "Option.none" #[]
@@ -725,9 +725,9 @@ partial def view92 (x : unspecified_ub_context) : Shape :=
   | .UB_unspec_copy_alloc_id  => .node "unspecified_ub_context.UB_unspec_copy_alloc_id" #[]
   | .UB_unspec_rvalue_memberof  => .node "unspecified_ub_context.UB_unspec_rvalue_memberof" #[]
   | .UB_unspec_memberofptr  => .node "unspecified_ub_context.UB_unspec_memberofptr" #[]
-  | .UB_unspec_do  => .node "unspecified_ub_context.UB_unspec_do" #[]
   | .UB_unspec_if  => .node "unspecified_ub_context.UB_unspec_if" #[]
   | .UB_unspec_while  => .node "unspecified_ub_context.UB_unspec_while" #[]
+  | .UB_unspec_do  => .node "unspecified_ub_context.UB_unspec_do" #[]
   | .UB_unspec_switch  => .node "unspecified_ub_context.UB_unspec_switch" #[]
 partial def view93 (x : ctor) : Shape :=
   match x with
@@ -857,21 +857,21 @@ partial def view113 (x : generic_expr_ core_run_annotation Unit sym) : Shape :=
   | .Epure a0 => .node "generic_expr_.Epure" #[(view67 a0)]
   | .Ememop a0 a1 => .node "generic_expr_.Ememop" #[(view114 a0), (view94 a1)]
   | .Eaction a0 => .node "generic_expr_.Eaction" #[(view117 a0)]
-  | .Ecase a0 a1 => .node "generic_expr_.Ecase" #[(view67 a0), (view130 a1)]
+  | .Ecase a0 a1 => .node "generic_expr_.Ecase" #[(view67 a0), (view132 a1)]
   | .Elet a0 a1 a2 => .node "generic_expr_.Elet" #[(view97 a0), (view67 a1), (view112 a2)]
   | .Eif a0 a1 a2 => .node "generic_expr_.Eif" #[(view67 a0), (view112 a1), (view112 a2)]
   | .Eccall a0 a1 a2 a3 => .node "generic_expr_.Eccall" #[(view120 a0), (view67 a1), (view67 a2), (view94 a3)]
   | .Eproc a0 a1 a2 => .node "generic_expr_.Eproc" #[(view120 a0), (view110 a1), (view94 a2)]
-  | .Eunseq a0 => .node "generic_expr_.Eunseq" #[(view132 a0)]
+  | .Eunseq a0 => .node "generic_expr_.Eunseq" #[(view134 a0)]
   | .Ewseq a0 a1 a2 => .node "generic_expr_.Ewseq" #[(view97 a0), (view112 a1), (view112 a2)]
   | .Esseq a0 a1 a2 => .node "generic_expr_.Esseq" #[(view97 a0), (view112 a1), (view112 a2)]
   | .Ebound a0 => .node "generic_expr_.Ebound" #[(view112 a0)]
-  | .End a0 => .node "generic_expr_.End" #[(view132 a0)]
-  | .Esave a0 a1 a2 => .node "generic_expr_.Esave" #[(view66 a0), (view133 a1), (view112 a2)]
+  | .End a0 => .node "generic_expr_.End" #[(view134 a0)]
+  | .Esave a0 a1 a2 => .node "generic_expr_.Esave" #[(view66 a0), (view135 a1), (view112 a2)]
   | .Erun a0 a1 a2 => .node "generic_expr_.Erun" #[(view120 a0), (view2 a1), (view94 a2)]
-  | .Epar a0 => .node "generic_expr_.Epar" #[(view132 a0)]
+  | .Epar a0 => .node "generic_expr_.Epar" #[(view134 a0)]
   | .Ewait a0 => .node "generic_expr_.Ewait" #[(view4 a0)]
-  | .Eannot a0 a1 => .node "generic_expr_.Eannot" #[(view140 a0), (view112 a1)]
+  | .Eannot a0 a1 => .node "generic_expr_.Eannot" #[(view142 a0), (view112 a1)]
   | .Eexcluded a0 a1 => .node "generic_expr_.Eexcluded" #[(view4 a0), (view119 a1)]
 partial def view114 (x : generic_memop sym) : Shape :=
   match x with
@@ -911,54 +911,62 @@ partial def view118 (x : polarity) : Shape :=
   | .Neg0  => .node "polarity.Neg0" #[]
 partial def view119 (x : generic_action core_run_annotation Unit sym) : Shape :=
   match x with
-  | .Action a0 a1 a2 => .node "generic_action.Action" #[(view6 a0), (view120 a1), (view124 a2)]
+  | .Action a0 a1 a2 => .node "generic_action.Action" #[(view6 a0), (view120 a1), (view126 a2)]
 partial def view120 (x : core_run_annotation) : Shape :=
   match x with
-  | .mk a0 a1 a2 => .node "core_run_annotation.mk" #[(view121 a0), (view123 a1), (view123 a2)]
-partial def view121 (x : Pset (thread_id × aid)) : Shape :=
+  | .mk a0 a1 a2 => .node "core_run_annotation.mk" #[(view121 a0), (view124 a1), (view124 a2)]
+partial def view121 (x : Fset (thread_id × aid)) : Shape :=
+  match x with
+  | .empty  => .node "Fset.empty" #[]
+  | .mk _ a1 => .node "Fset.mk" #[(view122 a1)]
+partial def view122 (x : Pset (thread_id × aid)) : Shape :=
   match x with
   | .Empty  => .node "Pset.Empty" #[]
-  | .Node a0 a1 a2 a3 => .node "Pset.Node" #[(view121 a0), (view122 a1), (view121 a2), (view4 a3)]
-partial def view122 (x : thread_id × aid) : Shape :=
+  | .Node a0 a1 a2 a3 => .node "Pset.Node" #[(view122 a0), (view123 a1), (view122 a2), (view4 a3)]
+partial def view123 (x : thread_id × aid) : Shape :=
   match x with
   | .mk a0 a1 => .node "Prod.mk" #[(view4 a0), (view4 a1)]
-partial def view123 (x : Pset aid) : Shape :=
+partial def view124 (x : Fset aid) : Shape :=
+  match x with
+  | .empty  => .node "Fset.empty" #[]
+  | .mk _ a1 => .node "Fset.mk" #[(view125 a1)]
+partial def view125 (x : Pset aid) : Shape :=
   match x with
   | .Empty  => .node "Pset.Empty" #[]
-  | .Node a0 a1 a2 a3 => .node "Pset.Node" #[(view123 a0), (view4 a1), (view123 a2), (view4 a3)]
-partial def view124 (x : generic_action_ Unit sym) : Shape :=
+  | .Node a0 a1 a2 a3 => .node "Pset.Node" #[(view125 a0), (view4 a1), (view125 a2), (view4 a3)]
+partial def view126 (x : generic_action_ Unit sym) : Shape :=
   match x with
-  | .Create a0 a1 a2 => .node "generic_action_.Create" #[(view67 a0), (view67 a1), (view125 a2)]
-  | .CreateReadOnly a0 a1 a2 a3 => .node "generic_action_.CreateReadOnly" #[(view67 a0), (view67 a1), (view67 a2), (view125 a3)]
-  | .Alloc0 a0 a1 a2 => .node "generic_action_.Alloc0" #[(view67 a0), (view67 a1), (view125 a2)]
-  | .Kill a0 a1 => .node "generic_action_.Kill" #[(view127 a0), (view67 a1)]
-  | .Store0 a0 a1 a2 a3 a4 => .node "generic_action_.Store0" #[(view51 a0), (view67 a1), (view67 a2), (view67 a3), (view128 a4)]
-  | .Load0 a0 a1 a2 => .node "generic_action_.Load0" #[(view67 a0), (view67 a1), (view128 a2)]
+  | .Create a0 a1 a2 => .node "generic_action_.Create" #[(view67 a0), (view67 a1), (view127 a2)]
+  | .CreateReadOnly a0 a1 a2 a3 => .node "generic_action_.CreateReadOnly" #[(view67 a0), (view67 a1), (view67 a2), (view127 a3)]
+  | .Alloc0 a0 a1 a2 => .node "generic_action_.Alloc0" #[(view67 a0), (view67 a1), (view127 a2)]
+  | .Kill a0 a1 => .node "generic_action_.Kill" #[(view129 a0), (view67 a1)]
+  | .Store0 a0 a1 a2 a3 a4 => .node "generic_action_.Store0" #[(view51 a0), (view67 a1), (view67 a2), (view67 a3), (view130 a4)]
+  | .Load0 a0 a1 a2 => .node "generic_action_.Load0" #[(view67 a0), (view67 a1), (view130 a2)]
   | .SeqRMW a0 a1 a2 a3 a4 => .node "generic_action_.SeqRMW" #[(view51 a0), (view67 a1), (view67 a2), (view2 a3), (view67 a4)]
-  | .RMW0 a0 a1 a2 a3 a4 a5 => .node "generic_action_.RMW0" #[(view67 a0), (view67 a1), (view67 a2), (view67 a3), (view128 a4), (view128 a5)]
-  | .Fence0 a0 => .node "generic_action_.Fence0" #[(view128 a0)]
-  | .CompareExchangeStrong a0 a1 a2 a3 a4 a5 => .node "generic_action_.CompareExchangeStrong" #[(view67 a0), (view67 a1), (view67 a2), (view67 a3), (view128 a4), (view128 a5)]
-  | .CompareExchangeWeak a0 a1 a2 a3 a4 a5 => .node "generic_action_.CompareExchangeWeak" #[(view67 a0), (view67 a1), (view67 a2), (view67 a3), (view128 a4), (view128 a5)]
-  | .LinuxFence a0 => .node "generic_action_.LinuxFence" #[(view129 a0)]
-  | .LinuxLoad a0 a1 a2 => .node "generic_action_.LinuxLoad" #[(view67 a0), (view67 a1), (view129 a2)]
-  | .LinuxStore a0 a1 a2 a3 => .node "generic_action_.LinuxStore" #[(view67 a0), (view67 a1), (view67 a2), (view129 a3)]
-  | .LinuxRMW a0 a1 a2 a3 => .node "generic_action_.LinuxRMW" #[(view67 a0), (view67 a1), (view67 a2), (view129 a3)]
-partial def view125 (x : prefix0) : Shape :=
+  | .RMW0 a0 a1 a2 a3 a4 a5 => .node "generic_action_.RMW0" #[(view67 a0), (view67 a1), (view67 a2), (view67 a3), (view130 a4), (view130 a5)]
+  | .Fence0 a0 => .node "generic_action_.Fence0" #[(view130 a0)]
+  | .CompareExchangeStrong a0 a1 a2 a3 a4 a5 => .node "generic_action_.CompareExchangeStrong" #[(view67 a0), (view67 a1), (view67 a2), (view67 a3), (view130 a4), (view130 a5)]
+  | .CompareExchangeWeak a0 a1 a2 a3 a4 a5 => .node "generic_action_.CompareExchangeWeak" #[(view67 a0), (view67 a1), (view67 a2), (view67 a3), (view130 a4), (view130 a5)]
+  | .LinuxFence a0 => .node "generic_action_.LinuxFence" #[(view131 a0)]
+  | .LinuxLoad a0 a1 a2 => .node "generic_action_.LinuxLoad" #[(view67 a0), (view67 a1), (view131 a2)]
+  | .LinuxStore a0 a1 a2 a3 => .node "generic_action_.LinuxStore" #[(view67 a0), (view67 a1), (view67 a2), (view131 a3)]
+  | .LinuxRMW a0 a1 a2 a3 => .node "generic_action_.LinuxRMW" #[(view67 a0), (view67 a1), (view67 a2), (view131 a3)]
+partial def view127 (x : prefix0) : Shape :=
   match x with
-  | .PrefSource a0 a1 => .node "prefix0.PrefSource" #[(view6 a0), (view126 a1)]
+  | .PrefSource a0 a1 => .node "prefix0.PrefSource" #[(view6 a0), (view128 a1)]
   | .PrefFunArg a0 a1 a2 => .node "prefix0.PrefFunArg" #[(view6 a0), (view3 a1), (view32 a2)]
   | .PrefStringLiteral a0 a1 => .node "prefix0.PrefStringLiteral" #[(view6 a0), (view3 a1)]
   | .PrefCompoundLiteral a0 a1 => .node "prefix0.PrefCompoundLiteral" #[(view6 a0), (view3 a1)]
   | .PrefMalloc  => .node "prefix0.PrefMalloc" #[]
   | .PrefTemporaryLifetime a0 a1 => .node "prefix0.PrefTemporaryLifetime" #[(view6 a0), (view3 a1)]
   | .PrefOther a0 => .node "prefix0.PrefOther" #[(view3 a0)]
-partial def view126 (x : List sym) : Shape :=
+partial def view128 (x : List sym) : Shape :=
   .node "List" (x.toArray.map view2)
-partial def view127 (x : kill_kind) : Shape :=
+partial def view129 (x : kill_kind) : Shape :=
   match x with
   | .Dynamic0  => .node "kill_kind.Dynamic0" #[]
   | .Static0 a0 => .node "kill_kind.Static0" #[(view33 a0)]
-partial def view128 (x : memory_order) : Shape :=
+partial def view130 (x : memory_order) : Shape :=
   match x with
   | .NA  => .node "memory_order.NA" #[]
   | .Seq_cst  => .node "memory_order.Seq_cst" #[]
@@ -967,7 +975,7 @@ partial def view128 (x : memory_order) : Shape :=
   | .Acquire  => .node "memory_order.Acquire" #[]
   | .Consume  => .node "memory_order.Consume" #[]
   | .Acq_rel  => .node "memory_order.Acq_rel" #[]
-partial def view129 (x : linux_memory_order) : Shape :=
+partial def view131 (x : linux_memory_order) : Shape :=
   match x with
   | .Once  => .node "linux_memory_order.Once" #[]
   | .LAcquire  => .node "linux_memory_order.LAcquire" #[]
@@ -979,145 +987,145 @@ partial def view129 (x : linux_memory_order) : Shape :=
   | .RcuLock  => .node "linux_memory_order.RcuLock" #[]
   | .RcuUnlock  => .node "linux_memory_order.RcuUnlock" #[]
   | .SyncRcu  => .node "linux_memory_order.SyncRcu" #[]
-partial def view130 (x : List (generic_pattern sym × generic_expr core_run_annotation Unit sym)) : Shape :=
-  .node "List" (x.toArray.map view131)
-partial def view131 (x : generic_pattern sym × generic_expr core_run_annotation Unit sym) : Shape :=
+partial def view132 (x : List (generic_pattern sym × generic_expr core_run_annotation Unit sym)) : Shape :=
+  .node "List" (x.toArray.map view133)
+partial def view133 (x : generic_pattern sym × generic_expr core_run_annotation Unit sym) : Shape :=
   match x with
   | .mk a0 a1 => .node "Prod.mk" #[(view97 a0), (view112 a1)]
-partial def view132 (x : List (generic_expr core_run_annotation Unit sym)) : Shape :=
+partial def view134 (x : List (generic_expr core_run_annotation Unit sym)) : Shape :=
   .node "List" (x.toArray.map view112)
-partial def view133 (x : List (sym × (core_base_type × Option (ctype × pass_by_value_or_pointer)) × generic_pexpr Unit sym)) : Shape :=
-  .node "List" (x.toArray.map view134)
-partial def view134 (x : sym × (core_base_type × Option (ctype × pass_by_value_or_pointer)) × generic_pexpr Unit sym) : Shape :=
+partial def view135 (x : List (sym × (core_base_type × Option (ctype × pass_by_value_or_pointer)) × generic_pexpr Unit sym)) : Shape :=
+  .node "List" (x.toArray.map view136)
+partial def view136 (x : sym × (core_base_type × Option (ctype × pass_by_value_or_pointer)) × generic_pexpr Unit sym) : Shape :=
   match x with
-  | .mk a0 a1 => .node "Prod.mk" #[(view2 a0), (view135 a1)]
-partial def view135 (x : (core_base_type × Option (ctype × pass_by_value_or_pointer)) × generic_pexpr Unit sym) : Shape :=
+  | .mk a0 a1 => .node "Prod.mk" #[(view2 a0), (view137 a1)]
+partial def view137 (x : (core_base_type × Option (ctype × pass_by_value_or_pointer)) × generic_pexpr Unit sym) : Shape :=
   match x with
-  | .mk a0 a1 => .node "Prod.mk" #[(view136 a0), (view67 a1)]
-partial def view136 (x : core_base_type × Option (ctype × pass_by_value_or_pointer)) : Shape :=
+  | .mk a0 a1 => .node "Prod.mk" #[(view138 a0), (view67 a1)]
+partial def view138 (x : core_base_type × Option (ctype × pass_by_value_or_pointer)) : Shape :=
   match x with
-  | .mk a0 a1 => .node "Prod.mk" #[(view62 a0), (view137 a1)]
-partial def view137 (x : Option (ctype × pass_by_value_or_pointer)) : Shape :=
+  | .mk a0 a1 => .node "Prod.mk" #[(view62 a0), (view139 a1)]
+partial def view139 (x : Option (ctype × pass_by_value_or_pointer)) : Shape :=
   match x with
   | .none  => .node "Option.none" #[]
-  | .some a0 => .node "Option.some" #[(view138 a0)]
-partial def view138 (x : ctype × pass_by_value_or_pointer) : Shape :=
+  | .some a0 => .node "Option.some" #[(view140 a0)]
+partial def view140 (x : ctype × pass_by_value_or_pointer) : Shape :=
   match x with
-  | .mk a0 a1 => .node "Prod.mk" #[(view33 a0), (view139 a1)]
-partial def view139 (x : pass_by_value_or_pointer) : Shape :=
+  | .mk a0 a1 => .node "Prod.mk" #[(view33 a0), (view141 a1)]
+partial def view141 (x : pass_by_value_or_pointer) : Shape :=
   match x with
   | .By_pointer  => .node "pass_by_value_or_pointer.By_pointer" #[]
   | .By_value  => .node "pass_by_value_or_pointer.By_value" #[]
-partial def view140 (x : List dyn_annotation) : Shape :=
-  .node "List" (x.toArray.map view141)
-partial def view141 (x : dyn_annotation) : Shape :=
+partial def view142 (x : List dyn_annotation) : Shape :=
+  .node "List" (x.toArray.map view143)
+partial def view143 (x : dyn_annotation) : Shape :=
   match x with
-  | .DA_neg a0 a1 a2 => .node "dyn_annotation.DA_neg" #[(view4 a0), (view142 a1), (view143 a2)]
-  | .DA_pos a0 a1 => .node "dyn_annotation.DA_pos" #[(view142 a0), (view143 a1)]
-partial def view142 (x : List Nat) : Shape :=
+  | .DA_neg a0 a1 a2 => .node "dyn_annotation.DA_neg" #[(view4 a0), (view144 a1), (view145 a2)]
+  | .DA_pos a0 a1 => .node "dyn_annotation.DA_pos" #[(view144 a0), (view145 a1)]
+partial def view144 (x : List Nat) : Shape :=
   .node "List" (x.toArray.map view4)
-partial def view143 (x : CerbMem.Footprint) : Shape :=
+partial def view145 (x : CerbMem.Footprint) : Shape :=
   match x with
-  | .FP a0 a1 a2 => .node "CerbMem.Footprint.FP" #[(view144 a0), (view32 a1), (view32 a2)]
-partial def view144 (x : CerbMem.FootprintAccess) : Shape :=
+  | .FP a0 a1 a2 => .node "CerbMem.Footprint.FP" #[(view146 a0), (view32 a1), (view32 a2)]
+partial def view146 (x : CerbMem.FootprintAccess) : Shape :=
   match x with
   | .W  => .node "CerbMem.FootprintAccess.W" #[]
   | .R  => .node "CerbMem.FootprintAccess.R" #[]
-partial def view145 (x : Fmap implementation_constant (generic_impl_decl Unit)) : Shape :=
+partial def view147 (x : Fmap implementation_constant (generic_impl_decl Unit)) : Shape :=
   match x with
   | .empty  => .node "Fmap.empty" #[]
-  | .mk _ a1 => .node "Fmap.mk" #[(view146 a1)]
-partial def view146 (x : Pmap implementation_constant (generic_impl_decl Unit)) : Shape :=
+  | .mk _ a1 => .node "Fmap.mk" #[(view148 a1)]
+partial def view148 (x : Pmap implementation_constant (generic_impl_decl Unit)) : Shape :=
   match x with
   | .Empty  => .node "Pmap.Empty" #[]
-  | .Node a0 a1 a2 a3 a4 => .node "Pmap.Node" #[(view146 a0), (view70 a1), (view147 a2), (view146 a3), (view4 a4)]
-partial def view147 (x : generic_impl_decl Unit) : Shape :=
+  | .Node a0 a1 a2 a3 a4 => .node "Pmap.Node" #[(view148 a0), (view70 a1), (view149 a2), (view148 a3), (view4 a4)]
+partial def view149 (x : generic_impl_decl Unit) : Shape :=
   match x with
   | .Def a0 a1 => .node "generic_impl_decl.Def" #[(view62 a0), (view67 a1)]
   | .IFun a0 a1 a2 => .node "generic_impl_decl.IFun" #[(view62 a0), (view65 a1), (view67 a2)]
-partial def view148 (x : List (sym × generic_globs core_run_annotation Unit)) : Shape :=
-  .node "List" (x.toArray.map view149)
-partial def view149 (x : sym × generic_globs core_run_annotation Unit) : Shape :=
+partial def view150 (x : List (sym × generic_globs core_run_annotation Unit)) : Shape :=
+  .node "List" (x.toArray.map view151)
+partial def view151 (x : sym × generic_globs core_run_annotation Unit) : Shape :=
   match x with
-  | .mk a0 a1 => .node "Prod.mk" #[(view2 a0), (view150 a1)]
-partial def view150 (x : generic_globs core_run_annotation Unit) : Shape :=
+  | .mk a0 a1 => .node "Prod.mk" #[(view2 a0), (view152 a1)]
+partial def view152 (x : generic_globs core_run_annotation Unit) : Shape :=
   match x with
-  | .GlobalDef a0 a1 => .node "generic_globs.GlobalDef" #[(view151 a0), (view112 a1)]
-  | .GlobalDecl a0 => .node "generic_globs.GlobalDecl" #[(view151 a0)]
-partial def view151 (x : core_base_type × ctype) : Shape :=
+  | .GlobalDef a0 a1 => .node "generic_globs.GlobalDef" #[(view153 a0), (view112 a1)]
+  | .GlobalDecl a0 => .node "generic_globs.GlobalDecl" #[(view153 a0)]
+partial def view153 (x : core_base_type × ctype) : Shape :=
   match x with
   | .mk a0 a1 => .node "Prod.mk" #[(view62 a0), (view33 a1)]
-partial def view152 (x : Fmap identifier (List sym × linking_kind)) : Shape :=
+partial def view154 (x : Fmap identifier (List sym × linking_kind)) : Shape :=
   match x with
   | .empty  => .node "Fmap.empty" #[]
-  | .mk _ a1 => .node "Fmap.mk" #[(view153 a1)]
-partial def view153 (x : Pmap identifier (List sym × linking_kind)) : Shape :=
+  | .mk _ a1 => .node "Fmap.mk" #[(view155 a1)]
+partial def view155 (x : Pmap identifier (List sym × linking_kind)) : Shape :=
   match x with
   | .Empty  => .node "Pmap.Empty" #[]
-  | .Node a0 a1 a2 a3 a4 => .node "Pmap.Node" #[(view153 a0), (view18 a1), (view154 a2), (view153 a3), (view4 a4)]
-partial def view154 (x : List sym × linking_kind) : Shape :=
+  | .Node a0 a1 a2 a3 a4 => .node "Pmap.Node" #[(view155 a0), (view18 a1), (view156 a2), (view155 a3), (view4 a4)]
+partial def view156 (x : List sym × linking_kind) : Shape :=
   match x with
-  | .mk a0 a1 => .node "Prod.mk" #[(view126 a0), (view155 a1)]
-partial def view155 (x : linking_kind) : Shape :=
+  | .mk a0 a1 => .node "Prod.mk" #[(view128 a0), (view157 a1)]
+partial def view157 (x : linking_kind) : Shape :=
   match x with
   | .LK_none  => .node "linking_kind.LK_none" #[]
   | .LK_tentative a0 => .node "linking_kind.LK_tentative" #[(view2 a0)]
   | .LK_normal a0 => .node "linking_kind.LK_normal" #[(view2 a0)]
-partial def view156 (x : Fmap sym (CerbLocation.Loc × attributes × ctype × List (Option sym × ctype) × Bool × Bool)) : Shape :=
+partial def view158 (x : Fmap sym (CerbLocation.Loc × attributes × ctype × List (Option sym × ctype) × Bool × Bool)) : Shape :=
   match x with
   | .empty  => .node "Fmap.empty" #[]
-  | .mk _ a1 => .node "Fmap.mk" #[(view157 a1)]
-partial def view157 (x : Pmap sym (CerbLocation.Loc × attributes × ctype × List (Option sym × ctype) × Bool × Bool)) : Shape :=
+  | .mk _ a1 => .node "Fmap.mk" #[(view159 a1)]
+partial def view159 (x : Pmap sym (CerbLocation.Loc × attributes × ctype × List (Option sym × ctype) × Bool × Bool)) : Shape :=
   match x with
   | .Empty  => .node "Pmap.Empty" #[]
-  | .Node a0 a1 a2 a3 a4 => .node "Pmap.Node" #[(view157 a0), (view2 a1), (view158 a2), (view157 a3), (view4 a4)]
-partial def view158 (x : CerbLocation.Loc × attributes × ctype × List (Option sym × ctype) × Bool × Bool) : Shape :=
+  | .Node a0 a1 a2 a3 a4 => .node "Pmap.Node" #[(view159 a0), (view2 a1), (view160 a2), (view159 a3), (view4 a4)]
+partial def view160 (x : CerbLocation.Loc × attributes × ctype × List (Option sym × ctype) × Bool × Bool) : Shape :=
   match x with
-  | .mk a0 a1 => .node "Prod.mk" #[(view6 a0), (view159 a1)]
-partial def view159 (x : attributes × ctype × List (Option sym × ctype) × Bool × Bool) : Shape :=
+  | .mk a0 a1 => .node "Prod.mk" #[(view6 a0), (view161 a1)]
+partial def view161 (x : attributes × ctype × List (Option sym × ctype) × Bool × Bool) : Shape :=
   match x with
-  | .mk a0 a1 => .node "Prod.mk" #[(view20 a0), (view160 a1)]
-partial def view160 (x : ctype × List (Option sym × ctype) × Bool × Bool) : Shape :=
+  | .mk a0 a1 => .node "Prod.mk" #[(view20 a0), (view162 a1)]
+partial def view162 (x : ctype × List (Option sym × ctype) × Bool × Bool) : Shape :=
   match x with
-  | .mk a0 a1 => .node "Prod.mk" #[(view33 a0), (view161 a1)]
-partial def view161 (x : List (Option sym × ctype) × Bool × Bool) : Shape :=
+  | .mk a0 a1 => .node "Prod.mk" #[(view33 a0), (view163 a1)]
+partial def view163 (x : List (Option sym × ctype) × Bool × Bool) : Shape :=
   match x with
-  | .mk a0 a1 => .node "Prod.mk" #[(view162 a0), (view164 a1)]
-partial def view162 (x : List (Option sym × ctype)) : Shape :=
-  .node "List" (x.toArray.map view163)
-partial def view163 (x : Option sym × ctype) : Shape :=
+  | .mk a0 a1 => .node "Prod.mk" #[(view164 a0), (view166 a1)]
+partial def view164 (x : List (Option sym × ctype)) : Shape :=
+  .node "List" (x.toArray.map view165)
+partial def view165 (x : Option sym × ctype) : Shape :=
   match x with
   | .mk a0 a1 => .node "Prod.mk" #[(view1 a0), (view33 a1)]
-partial def view164 (x : Bool × Bool) : Shape :=
+partial def view166 (x : Bool × Bool) : Shape :=
   match x with
   | .mk a0 a1 => .node "Prod.mk" #[(view51 a0), (view51 a1)]
-partial def view165 (x : Fmap loop_id loop_attribute) : Shape :=
+partial def view167 (x : Fmap loop_id loop_attribute) : Shape :=
   match x with
   | .empty  => .node "Fmap.empty" #[]
-  | .mk _ a1 => .node "Fmap.mk" #[(view166 a1)]
-partial def view166 (x : Pmap loop_id loop_attribute) : Shape :=
+  | .mk _ a1 => .node "Fmap.mk" #[(view168 a1)]
+partial def view168 (x : Pmap loop_id loop_attribute) : Shape :=
   match x with
   | .Empty  => .node "Pmap.Empty" #[]
-  | .Node a0 a1 a2 a3 a4 => .node "Pmap.Node" #[(view166 a0), (view4 a1), (view167 a2), (view166 a3), (view4 a4)]
-partial def view167 (x : loop_attribute) : Shape :=
+  | .Node a0 a1 a2 a3 a4 => .node "Pmap.Node" #[(view168 a0), (view4 a1), (view169 a2), (view168 a3), (view4 a4)]
+partial def view169 (x : loop_attribute) : Shape :=
   match x with
   | .mk a0 a1 a2 a3 => .node "loop_attribute.mk" #[(view4 a0), (view20 a1), (view6 a2), (view6 a3)]
-partial def view168 (x : Fmap Nat (List (sym × ctype))) : Shape :=
+partial def view170 (x : Fmap Nat (List (sym × ctype))) : Shape :=
   match x with
   | .empty  => .node "Fmap.empty" #[]
-  | .mk _ a1 => .node "Fmap.mk" #[(view169 a1)]
-partial def view169 (x : Pmap Nat (List (sym × ctype))) : Shape :=
+  | .mk _ a1 => .node "Fmap.mk" #[(view171 a1)]
+partial def view171 (x : Pmap Nat (List (sym × ctype))) : Shape :=
   match x with
   | .Empty  => .node "Pmap.Empty" #[]
-  | .Node a0 a1 a2 a3 a4 => .node "Pmap.Node" #[(view169 a0), (view4 a1), (view170 a2), (view169 a3), (view4 a4)]
-partial def view170 (x : List (sym × ctype)) : Shape :=
-  .node "List" (x.toArray.map view171)
-partial def view171 (x : sym × ctype) : Shape :=
+  | .Node a0 a1 a2 a3 a4 => .node "Pmap.Node" #[(view171 a0), (view4 a1), (view172 a2), (view171 a3), (view4 a4)]
+partial def view172 (x : List (sym × ctype)) : Shape :=
+  .node "List" (x.toArray.map view173)
+partial def view173 (x : sym × ctype) : Shape :=
   match x with
   | .mk a0 a1 => .node "Prod.mk" #[(view2 a0), (view33 a1)]
 end
 -- END DATATYPE VISITOR
--- 641 model constructors (638 + the three unspecified_ub_context constructors of upstream cee382443, merge-base bump stage 1); 172 instantiated types; 75 model + 6 container heads.
+-- 641 model constructors; 174 instantiated types; 75 model + 7 container heads.
 
 def unwrap {α : Type} : Except String α → IO α
   | .ok x => pure x
@@ -1163,12 +1171,48 @@ private partial def comparatorForm (e : Expr) : MetaM Expr := do
   | .proj n i b => return .proj n i (← comparatorForm b)
   | _ => pure e
 
+/-- Check each closure against the corresponding field of the *generated*
+    pre-execution annotation. Follow shared subterms exactly once. An empty
+    tree still has a closure when its outer constructor is Fset.mk. -/
+private def checkAnnotationOrders (root : Expr) : MetaM Unit := do
+  let .defnInfo d ← getConstInfo ``empty_annotation | throwError "expected empty_annotation definition"
+  let ann := d.value.consumeMData
+  unless ann.isAppOfArity ``core_run_annotation.mk 3 do
+    throwError "expected core_run_annotation literal"
+  let orders ← ann.getAppArgs.mapM fun field => do
+    let field := field.consumeMData
+    unless field.isAppOfArity ``setEmptyBy 2 do
+      throwError "unexpected annotation set producer: {field}"
+    return field.appArg!.consumeMData
+  -- Follow every local definition used by the literal, including private
+  -- helpers from an imported module. A helper's spelling is no guarantee
+  -- about whether it contains a comparator.
+  let env ← getEnv
+  let origin := env.getModuleIdxFor? `quotedCore
+  let mut seen : NameSet := {}
+  let mut todo := [root]
+  repeat
+    let body :: rest := todo | break
+    todo := rest
+    for n in body.getUsedConstants do
+      if env.getModuleIdxFor? n == origin && !seen.contains n then
+        seen := seen.insert n
+        let .defnInfo info ← getConstInfo n | throwError "invalid quotation helper {n}"
+        todo := info.value :: todo
+    let bad := body.find? fun e =>
+      e.isAppOfArity ``core_run_annotation.mk 3 && (e.getAppArgs.zip orders).any fun (arg, want) =>
+        let f := arg.consumeMData
+        !(f.isAppOfArity ``Fset.mk 3 && f.appFn!.appArg!.consumeMData == want &&
+          f.appArg!.consumeMData.isAppOfArity ``Pset.Empty 1)
+    if let some e := bad then throwError "Core quote comparator mismatch in annotation: {e}"
+
 def checkComparatorSyntax (value : Expr) (mode : String) : TermElabM Unit := do
   unless mode == "tu" || mode == "libc" || mode == "linked" do
     throwError "Core quote comparator check: unknown pipeline mode {mode}"
   let value ← expandHelpers value
   unless value.isAppOfArity ``generic_file.mk 14 do
     throwError "Core quote comparator check: expected generic_file.mk"
+  checkAnnotationOrders value
   let fields := value.getAppArgs.extract 2 14
   -- The canonical library has .mk L tagDefs/funs/funinfo. Outer .mk wins
   -- even for an empty tree. Libc is last in the list, hence the final left operand
@@ -1196,7 +1240,7 @@ elab "check_core_comparators " value:ident mode:str : command => liftTermElabM d
   let value ← elabTerm value none
   checkComparatorSyntax value mode.getString
 
-def emptyFile : file core_run_annotation :=
+def emptyFile : file Unit :=
   ⟨none, .Normal_callconv, .empty, .empty, .empty, .empty, [], .empty,
    .empty, .empty, .empty, .empty⟩
 def symbol : sym := .Symbol "quote-control" 7 (.SD_Id "original")
@@ -1206,20 +1250,26 @@ def structural : sym → sym → LemOrdering :=
   @Lem_Map.MapKeyType.mapKeyCompare sym (@Lem_Map.instMapKeyTypeOfSetType sym instSetTypeSym)
 def floatExpr (x : Float) : generic_pexpr Unit sym :=
   .Pexpr [.Amarker 81] () (.PEval (.Vobject (.OVfloating x)))
-def sample (bits : UInt64) : file core_run_annotation :=
+def sample (bits : UInt64) : file Unit :=
   { emptyFile with
     main := some symbol,
     globs := [(symbol, .GlobalDef (.BTy_unit, .Ctype [] .Void0) (.Expr [] (.Epure (floatExpr (Float.ofBits bits)))))],
     enumDefs := .mk active (.Node .Empty symbol .Char0 .Empty 91),
     stdlib := .mk active .Empty }
 
-def listSample (xs : List Nat) : file core_run_annotation :=
+def listSample (xs : List Nat) : file Unit :=
   { sample 0 with
     globs := [(symbol, .GlobalDef (.BTy_unit, .Ctype [] .Void0)
       (.Expr [] (.Epure (.Pexpr [] () (.PEctor .Carray
         (xs.map fun n => floatExpr (Float.ofBits n.toUInt64)))))))] }
 
-def control (name : String) : Except String (file core_run_annotation × file core_run_annotation × Bool) := do
+def annotationSample : file Unit :=
+  { emptyFile with
+    funs := .mk (@Lem_Basic_classes.ordCompare sym instEq0Sym_1 instOrd0Sym_1)
+      (.Node .Empty symbol
+        (.Proc .unknown none .BTy_unit [] (.Expr [] (.Eproc () (.Sym symbol) []))) .Empty 91) }
+
+def control (name : String) : Except String (file Unit × file Unit × Bool) := do
   let base := sample 0
   match name with
   | "main" => return (base, {base with main := none}, false)
@@ -1235,10 +1285,12 @@ def control (name : String) : Except String (file core_run_annotation × file co
   | "negative-infinity" => let f := sample 0xfff0000000000000; return (f, f, true)
   | "long-list" => let f := listSample (List.range 257); return (f, f, true)
   | "long-list-order" => return (listSample (List.range 257), listSample ((List.range 257).reverse), false)
+  | "annotation" => return (annotationSample, annotationSample, true)
   | _ => throw s!"unknown control {name}"
 
 def checkControl (name : String) (quoted : file core_run_annotation) : IO Unit := do
-  let (expected, _, agrees) ← unwrap (control name)
+  let (input, _, agrees) ← unwrap (control name)
+  let expected := convert_file input
   require ((sameShape (view0 expected) (view0 quoted)) == agrees) s!"mutation control {name}"
   if agrees then require (expected == quoted) s!"auxiliary BEq: {name}"
   -- These are specifically invisible to the weak auxiliary relation.
@@ -1253,7 +1305,22 @@ def emitControl (name path : String) : IO Unit := do
     | .error e => throw (IO.userError e.message)
   IO.FS.writeFile path source
 
+/-- Exercise the independent visitor on shapes which cannot be supplied
+    through the pre-execution quotation interface. -/
+private def checkSetShapes : IO Unit := do
+  let populated := fun h : Nat => (⟨
+    .mk Lem_Basic_classes.setElemCompare (.Node (.Node .Empty (2, 3) .Empty 17) (5, 7) .Empty h),
+    .mk Lem_Basic_classes.setElemCompare (.Node .Empty 11 .Empty 31),
+    .mk Lem_Basic_classes.setElemCompare (.Node .Empty 13 .Empty 37)⟩ : core_run_annotation)
+  for (name, x, y) in [("annotation-height", populated 29, populated 30),
+                        ("set-empty-to-mk", default, empty_annotation),
+                        ("set-mk-to-empty", empty_annotation, default)] do
+    require (x == y) s!"weak-relation witness changed: {name}"
+    require (!(sameShape (view120 x) (view120 y))) s!"mutation control {name}"
+    IO.println s!"CORE_QUOTE_CONTROL {name}: expected rejection observed"
+
 def localControls : IO Unit := do
+  checkSetShapes
   let f := sample (Float.ofBits 0x7ff8000000000001).toBits
   match CerbQuote.moduleSource [] (CerbQuote.translatedProvenance f) f with
   | .ok _ => throw (IO.userError "NaN was not refused")

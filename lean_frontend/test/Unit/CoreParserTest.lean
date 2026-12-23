@@ -310,15 +310,52 @@ def testLibraryScopes : TestM Unit := do
     return tag == CoreParser.internSym "stat_42") true
   assertErr "reserved tag in a base type" (CoreParser.parseStdFile "s" "fun f (x: struct alloc): integer := 0")
   for body in ["if True then 17else 42", "case 17 of | _:integer => 17end",
+               "if 1<2 then 17 else 42", "if True then 17 else 1 < 2 > 3",
+               "if True then 17 else 1<<builtin_foo> >3",
+               "17 -- comment\r\n", "{- comment\r\n-} 17",
                "let _: [integer] = [17]: [integer] in 17"] do
     let src := "fun f (): integer := " ++ body
     assertOk ("source tokens " ++ body) (CoreParser.parseStdFile "s" src)
-  for body in ["Ivfromfloat('signed int', 17.0)", "Ivfromfloat('signed int', 17e1)",
+  for body in ["error(<<<code_12>>>, 3)", "undef(<<DUMMY(test (-1): x=1.0)>>)",
+               "if True then 42 else <builtin_foo.bar>",
+               "'signed int[ ]'", "'signed int[10]'"] do
+    assertOk ("library token " ++ body)
+      (CoreParser.parseStdFile "s" ("fun f (): integer := " ++ body))
+  for body in ["error(\"unused\", 3)", "error(<<<unused text>>>, 3)",
+               "if True then 17 else 1<2>3", "if True then 17 else 1<<builtin_foo>>3", "\r\n17",
+               "error(<<< code>>>, 3)", "undef(<<DUMMY(a,b)>>)", "undef(<< DUMMY(x)>>)",
+               "case 42 of |n:integer => n end", "case 42 of |\tn:integer => n end",
+               "if True then 42 else <builtin_foo bar>",
+               "'signed int[]'", "Ivfromfloat('signed int', 17.0)", "Ivfromfloat('signed int', 17e1)",
                "let _: [integer] = [17] in 17", "let _: [integer] = []: integer in 17",
                "memop(ByteFromInt, 42)"] do
     let src := "fun f (): integer := " ++ body
     assertErr ("printed form in source " ++ body) (CoreParser.parseStdFile "s" src)
     assertOk ("printed form in dump " ++ body) (CoreParser.parseFile src)
+  assertOk "separate attribute brackets" (CoreParser.parseStdFile "s"
+    "proc [ ] p (): eff integer := pure(42)")
+  let dummyPair := fun sep =>
+    "fun f (): integer := (if False then undef(<<DUMMY(x)>>) else 42) -" ++ sep ++
+    "(if False then undef(<<DUMMY(y)>>) else 5)"
+  assertErr "one longer DUMMY token" (CoreParser.parseStdFile "s" (dummyPair " "))
+  let badProc := "proc p (): eff integer := pure((if False then undef(<<DUMMY(x)>>) else 42) - " ++
+    "(if False then undef(<<DUMMY(y)>>) else 5))"
+  match CoreParser.parseStdFile "s" badProc with
+  | .error msg =>
+    if msg.contains "unsupported DUMMY payload" then pass "keep the procedure token diagnostic"
+    else fail_ "keep the procedure token diagnostic" msg
+  | .ok _ => fail_ "keep the procedure token diagnostic" "accepted an ambiguous token"
+  assertOk "line break separates DUMMY tokens" (CoreParser.parseStdFile "s" (dummyPair "\n"))
+  assertOk "dump keeps two DUMMY tokens" (CoreParser.parseFile (dummyPair " "))
+  let dashes := "fun f (): integer := if True then 42 else undef(<<DUMMY(--)>>)"
+  assertOk "dashes inside DUMMY" (CoreParser.parseStdFile "s" dashes)
+  assertErr "dashes inside DUMMY cannot hide CR" (CoreParser.parseStdFile "s" (dashes ++ "\r"))
+  for src in ["def <builtin_foo bar> : integer := 42",
+              "proc [] p (): eff integer := pure(42)",
+              "fun <builtin_foo,bar> (): integer := 42",
+              "proc p (): eff integer := case 42 of |n:integer => pure(n) end"] do
+    assertErr ("malformed library token " ++ src) (CoreParser.parseLibraryFile "s" src)
+    assertOk ("preserved dump token " ++ src) (CoreParser.parseFile src)
   assertErr "no incomplete float exponent" (run CoreParser.lexNumLit "17e")
   let variadic := "fun f (): ctype := 'signed int(signed int, ...)'"
   assertOk "printed variadic prototype" (CoreParser.parseFile variadic)

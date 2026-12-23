@@ -44,7 +44,7 @@ private partial def inventory (ty : Expr) (seen : IO.Ref (Array Name))
   visited.modify (·.push ty)
   let .const n levels := ty.getAppFn
     | throwError "inventory expected a named type, got {ty}"
-  if [``List, ``Option, ``Prod, ``Fmap, ``Pmap, ``Pset].contains n then
+  if [``List, ``Option, ``Prod, ``Fmap, ``Pmap, ``Fset, ``Pset].contains n then
     if !(← seen.get).contains n then
       seen.modify (·.push n)
       let .inductInfo info ← getConstInfo n
@@ -54,6 +54,8 @@ private partial def inventory (ty : Expr) (seen : IO.Ref (Array Name))
       inventory arg seen visited
     if n == ``Fmap then
       inventory (mkAppN (mkConst ``Pmap) ty.getAppArgs) seen visited
+    if n == ``Fset then
+      inventory (mkAppN (mkConst ``Pset) ty.getAppArgs) seen visited
     return
   let newHead := !(← seen.get).contains n
   if newHead then seen.modify (·.push n)
@@ -76,7 +78,7 @@ private partial def inventory (ty : Expr) (seen : IO.Ref (Array Name))
       for field in fields do
         let ft ← inferType field
         if ft.isForall then
-          throwError "function field outside Fmap: {ctor}: {ft}"
+          throwError "function field outside Fmap/Fset: {ctor}: {ft}"
         else
           inventory ft seen visited
 
@@ -88,6 +90,7 @@ run_cmd do
     IO.println s!"TOTAL type heads: {(← seen.get).size}"
 
 
+#print empty_annotation
 #print translate_tag_definitions
 #print loadCoreStdlib
 #print record_loop_attribute

@@ -116,6 +116,29 @@ def main():
             raise RuntimeError("comparator mutation did not fail at the syntax check")
         return result
 
+    def check_hidden_order(source):
+        # This control contains one constructor-only annotation. Put a bad
+        # dictionary in an imported helper with an unrelated name. Shape
+        # comparison alone cannot see this mutation.
+        start = source.index("(_root_.core_run_annotation.mk ")
+        depth = 0
+        for end in range(start, len(source)):
+            depth += (source[end] == "(") - (source[end] == ")")
+            if depth == 0:
+                break
+        else:
+            raise RuntimeError("unterminated annotation control")
+        annotation = source[start:end + 1]
+        wrong = annotation.replace("Lem_Num.instSetTypeNat_1", "Lem_Num.instSetTypeNat", 1)
+        if wrong == annotation:
+            raise RuntimeError("annotation control contains no Nat dictionary")
+        payload = source[:start] + "hiddenOrder" + source[end + 1:]
+        header, body = payload.split("\n", 1)
+        literal = scratch / "HiddenOrder.lean"
+        literal.write_text(f"{header}\nprivate def hiddenOrder : core_run_annotation := {wrong}\n{body}")
+        lean("hidden-order-elaborate", literal, "-o", literal.with_suffix(".olean"), plugin=False)
+        check_source("HiddenOrderCheck", "import HiddenOrder\n", "", negative_syntax=True)
+
     def roundtrip(label, inputs, external=None, mode="tu"):
         nonlocal completed
         started = time.monotonic()
@@ -276,12 +299,36 @@ def main():
                 # Q6: the same pair as a user-only (unlinked-libc) multi-TU round trip
                 roundtrip("MultiRich", rich_inputs())
             run("local-controls", [BIN / "core-quote-test", "--local-controls"])
+            # A second publication must not replace the first via a directory
+            # alias. Admission happens before loading either translation unit.
+            dest = scratch / "outputs"
+            dest.mkdir()
+            alias = scratch / "output-alias"
+            alias.symlink_to(dest, target_is_directory=True)
+            output = dest / "Core.lean"
+            fixture = ROOT / "tests/fixtures/001-return-literal/cabs.json"
+            for label, other in [("dot", f"{dest}/./Core.lean"), ("symlink", alias / output.name)]:
+                result = run("alias-" + label, [BIN / "cerberus-lean", f"--runtime={RUNTIME}",
+                             "--fuel", args.fuel, "--quote-libc", output, "--quote-core", other,
+                             "--libc", "tests/libc/libc.core", "--libc-tu", fixture, fixture], expected=2)
+                if result.stdout or "require distinct output paths" not in result.stderr or output.exists():
+                    raise RuntimeError(f"paired quotation via {label} must refuse without writing a module")
             controls = ["main", "global", "binding", "height", "empty-to-mk", "mk-to-empty", "zero-sign",
-                        "positive-zero", "negative-zero", "infinity", "negative-infinity", "long-list", "long-list-order"]
+                        "positive-zero", "negative-zero", "infinity", "negative-infinity", "long-list", "long-list-order",
+                        "annotation"]
             for i, name in enumerate(controls):
                 path = scratch / f"Control{i}Literal.lean"
                 run(f"control-{name}-quote", [BIN / "core-quote-test", "--emit-control", name, path])
                 source = path.read_text()
+                if name == "annotation":
+                    check_hidden_order(source)
+                    expected = "Lem_Num.instSetTypeNat_1"
+                    if source.count(expected) != 4:
+                        raise RuntimeError("expected two pair and two scalar Nat dictionaries")
+                    pieces = source.split(expected)
+                    for j in range(4):
+                        wrong = expected.join(pieces[:j + 1]) + "Lem_Num.instSetTypeNat" + expected.join(pieces[j + 1:])
+                        check_source(f"SetComparatorMutation{j}", wrong, "", negative_syntax=True)
                 check_source(f"Control{i}", source, f'\n#eval CoreQuoteTest.checkControl "{name}" quotedCore\n')
             source = (scratch / "Control7Literal.lean").read_text()
             old = "(@Lem_Map.instMapKeyTypeOfSetType sym instSetTypeSym_1)"
@@ -296,7 +343,7 @@ def main():
             raise RuntimeError("required inputs contain a NaN or an absolute position path")
         (scratch / "census.json").write_text(json.dumps(counts, sort_keys=True, indent=2))
         print("CORE_QUOTE_CENSUS_TOTAL " + json.dumps(counts, sort_keys=True), flush=True)
-        containers = ("Fmap.", "Pmap.", "Pset.", "List.", "Option.", "Prod.", "Unit.", "Float.", "Pos.")
+        containers = ("Fmap.", "Pmap.", "Fset.", "Pset.", "List.", "Option.", "Prod.", "Unit.", "Float.", "Pos.")
         print(f"CORE_QUOTE_TOTAL inputs={completed}; model constructors=" +
               str(sum(1 for k in counts if "." in k and not k.startswith(containers))) +
               f"; floating={counts['Float.bits']}; NaN={counts['NaN']}; " +

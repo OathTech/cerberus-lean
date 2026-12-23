@@ -41,10 +41,10 @@ stays logged as it is. Entries marked DONE or LANDED are records.
   bump that brings it: delete the two `match` arms of `rank_operand` and the four table arms, re-run
   `tests/macro_type_ranks/generate.py`, and re-derive or retire the 19 KEPT rows (`kept.txt`, `d14.txt`).
 
-Current-state reconciliation: 2026-09-25 at Cerberus
-`bb487dda7c56981e76d67f53ae16e874cfe5ed61` and Lem
-`67ec5de70e02e280bb348a4ba826696b76116732` (the Lem pin has since moved to `2d3a492758cb23dc4e417f2961983d25b36ce130` by functional re-pins (via `77ad4fa` and `4e70bb5`, both merged; the current pin `2d3a492` is on `mdd/lean-backend` since the 2026-10-07 re-pin, landing note `47348c07e`), generated OCaml byte-identical at each: [re-pin record](docs/2026-10-04_lem-repin-4e70bb5-record.md), [PNVI S1 record](docs/2026-10-05_pnvi-s1-switch-parameter-record.md)). The September 5 master plan
-and subsequent delivery records are historical plans and evidence.
+The [Lem migration](docs/2026-12-23_consumer-note-lem.md) describes the
+current dependency. The September plan, [October pin](docs/2026-10-04_lem-repin-4e70bb5-record.md),
+[PNVI switch record](docs/2026-10-05_pnvi-s1-switch-parameter-record.md)
+and later delivery records describe their respective revisions.
 The current supported product is [SUPPORTED.md](SUPPORTED.md).
 Concurrency is excluded: [USER 2026-09-24] concluded that the concurrency branch prototype had failed, reported working on a remediation, and ruled that dependency dead for now.
 The SC prototype and feature branches are parked records; no cleanup,
@@ -72,6 +72,43 @@ of this work's scope.
   checks are downstream work; the operator reported acceptance on September 24
   (SUPPORTED.md), without a new independently measured downstream pin.
 
+## Next customer triage — RefinedC simulation
+
+[USER 2026-12-23] Triage these four requests after the current customer
+landing. All four are open. The RefinedC team's
+`cerberus-lean-simulation-requests.md` and `cerberus-lean-type-equations.md`
+concern proof access and replay on pin `3d07098b8215`. The team reports
+no execution discrepancy. The initial
+fragment uses one translation unit, signed integer functions, no libc or
+global objects, concrete memory, Hafnium and the default switches.
+
+1. **Integer type equations, first priority.** The first integer load in
+   an open function already needs these equations, before driver startup
+   matters. In [genTypesAux.lem](../frontend/model/ail/genTypesAux.lem),
+   expose `interpret_genType` on `GenBasic` and `interpret_genIntegerType`
+   on `Concrete`, `Promote` and `Usual` by reduction or kernel-checked
+   lemmas. Cover variable inputs for induction, including nested sums,
+   with the caller's location and implementation. Defer `inject_type`
+   on `Basic` until the proof covers typing itself.
+2. **Empty global merge.** Unblock the proof that a
+   translated program starts with no globals. Make
+   `@merge_globs a b [] [] [] = []` available by reduction or an exported
+   kernel-checked lemma in the production translation path. The current
+   proof stops at opaque `topo_order`. Check the implication through
+   `translate` and `convert_file`. This asks only for the empty case.
+3. **Explicit elaboration digest.** Assess passing the translation unit's
+   digest alongside the fresh seed through the driver's real elaborator,
+   including `fresh_elab_sym` and `PrefFunArg`. Prove the symbol equation
+   for any digest. Check two units with distinct digests and fixed seeds
+   in both orders for identical per-unit names and final supplies.
+4. **Hafnium quotation and replay, D20.** Include the implementation
+   profile, switches, run digest and supply at entry to
+   `initial_driver_state` as Lean values with the converted Core file.
+   Preserve provenance, path and unsupported-input checks. Replay
+   [fn_arg_return.c](../tests/impl_profile/fn_arg_return.c) under both
+   profiles (reported results 29 Hafnium and 34 default) and reject
+   mismatches in both directions.
+
 ## Customer-reported items (2026-12-21)
 
 [USER 2026-12-21] The first pass covers straightforward fixes on a work branch and brings
@@ -79,6 +116,7 @@ the remaining choices back for discussion. The numbers below are the customer's.
 [initial filing](docs/2026-12-21_customer-issues-triage.md), the
 [implementation and checks](docs/2026-12-21_customer-backlog-record.md) and the
 [open cases with reproductions](docs/2026-12-21_customer-backlog-open.md).
+The [combined candidate](docs/2026-12-23_customer-candidate.md) supersedes the earlier open-case status below.
 The [initial validation](docs/2026-12-22_customer-correctness-validation.md) covers both priority fixes.
 The [pre-merge review](docs/2026-12-22_customer-premerge-review.md) records the follow-up fixes and remaining limits.
 
@@ -93,21 +131,25 @@ The [pre-merge review](docs/2026-12-22_customer-premerge-review.md) records the 
   update, including a call in a sibling operand. [Tray 61](docs/upstream-tray/61-compound-assignment-duplicates-left-operand.md)
   remains open for the semantic repair. Preserve ordinary unsequenced
   conflicts as well as both permitted orders relative to a call.
-  The two atomic conversion crashes in [tray 106](docs/upstream-tray/106-atomic-value-conversion.md)
-  remain open. Both refinedc-lean reports are local drafts.
+  [Tray 107](docs/upstream-tray/107-initializer-list-order.md) has a separate
+  refusal for interfering initializer expressions (D24).
+- **Atomic values (D23).** [Tray 106](docs/upstream-tray/106-atomic-value-conversion.md)
+  now uses destination conversions for stores and initializers. Unsupported
+  atomic postfix operations stop before ordinary update translation.
 - **On the work branch (1, 4, 7, 8, parts of 10 and 12).** Indexed dead allocations,
   tree lookups, smaller layout costs and compatibility fuel without pair enumeration, refusal
   constructors distinct from fuel, a linked-file library entry, a one-table layout path,
   and direct key checks for linking and name selection.
   [Consumer migration](docs/2026-12-21_consumer-note-customer-backlog.md).
-- **Separate Lem integration (10, 11 and 12a).** Lem `8ef02fa` includes
-  direct map membership, stored set orders and reader selection. See the
-  [original handoff](docs/2026-12-21_lem-handoff.md). The consumer still
-  needs a coordinated compiler and LemLib update, quotation and proof
-  changes, regeneration and both tiers of validation.
-- **Memory and driver (2, 3).** Unconditional byte deletion changes device reads under a
-  nondefault address-space top. Trace suppression needs an explicit policy for consumers.
-- **Further optimization (4, 10, 12).** Immutable layout reuse, selective Lem readers and a
+- **Lem integration (10, 11 and part of 12).** The compiler and LemLib
+  use `8ef02fa`. Map membership uses the captured comparison, set orders
+  survive conversion and `offsetof_ival` selects the enum reader.
+  [Consumer migration](docs/2026-12-23_consumer-note-lem.md).
+- **Driver history (3).** The CLI stops accumulating past events. The library
+  keeps them by default. See the [caller and proof changes](docs/2026-12-23_consumer-note-driver-trace.md).
+- **Memory (2).** Unconditional byte deletion changes device reads under a
+  nondefault address-space top. Keep the existing behavior pending a safe reclamation design.
+- **Further optimization (4, 12).** Immutable layout reuse and a
   change to global dependency ordering need separate review. An empty-union shortcut changes
   a later key representative in OCaml. Sorting once can retain a global that the staged linker
   drops after resolving a tentative definition. See the reproductions above.

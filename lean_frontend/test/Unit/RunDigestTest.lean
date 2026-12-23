@@ -177,6 +177,47 @@ def checkDirectCalls (fuel : Nat) (top : Int) : IO Unit := do
     unless ok do
       throw (IO.userError s!"runLinked {test} returned {output.exitCode}: {output.stdout} {output.stderr}")
 
+-- A seeded history distinguishes disabling new events from clearing prior
+-- events. Use two different generated update paths and the node-label runner.
+private def stepPair [LemFuel] [CerbUtils.TraceMode] : driverM advance_info :=
+  letI : CerberusImpl.ImplProfile := CerberusImpl.defaultImpl
+  letI : CerbGlobal.Switches := ⟨CerbGlobal.defaultSwitches⟩
+  let four := CerbMem.integerIval 4
+  nd_bind (action_request_sequential2 fmapEmpty fmapEmpty (CerbLocation.other "trace")
+    0 0 (AllocRequest2 PrefMalloc four four (fun _ _ => default))) fun _ =>
+    mk_step (SK_tau "trace")
+      [(SK_done, advance_step fmapEmpty fmapEmpty 0
+        (Step_tau2 "trace" (TSK_Return (Symbol "new" 0 SD_None) none) default)),
+       (SK_misc ["skip"], nd_return NOWAKEUP)]
+
+def checkTraces [LemFuel] (top : Int) : IO Unit := do
+  let initial := entry 0 top fixtureDigest
+  let seed := ME_function_return (Symbol "old" 0 SD_None) none
+  let st := { initial with trace := [seed], core_state0 :=
+    { initial.core_state0 with thread_states := [(0, (none, default))] } }
+  let observe := fun (m : driverM advance_info) =>
+    CerbND.runND1Trace (fun (k : step_kind) => Lem_Show.show0 k) m st
+  let (labels, executions) := observe stepPair
+  let recorded ← match executions with
+    | [(Active NOWAKEUP, _, finalState)] => pure finalState
+    | _ => throw (IO.userError "library trace control failed to finish")
+  let (cliLabels, cliExecutions) := observe (@stepPair inferInstance CerbUtils.cliTrace)
+  let skipped ← match cliExecutions with
+    | [(Active NOWAKEUP, _, finalState)] => pure finalState
+    | _ => throw (IO.userError "CLI trace control failed to finish")
+  match recorded.trace with
+  | [ME_function_return (Symbol "new" 0 SD_None) none, ME_allocate_region 0 _ _ _ _,
+      ME_function_return (Symbol "old" 0 SD_None) none] => pure ()
+  | _ => throw (IO.userError "library lost or reordered driver events")
+  match skipped.trace with
+  | [ME_function_return (Symbol "old" 0 SD_None) none] => pure ()
+  | _ => throw (IO.userError "CLI changed the seeded trace")
+  unless labels == ["NDstep[tau: trace] |branches|=2", "NDactive"] &&
+      labels == cliLabels && recorded.dr_step_counter == 1 &&
+      skipped.dr_step_counter == 1 && recorded.layout_state.lastAddress < top &&
+      recorded.layout_state.lastAddress == skipped.layout_state.lastAddress do
+    throw (IO.userError "trace mode changed execution or node labels")
+
 end RunDigestTest
 
 def main (args : List String) : IO UInt32 := do
@@ -186,6 +227,8 @@ def main (args : List String) : IO UInt32 := do
   if let ["--direct", test] := rest then return (← RunDigestTest.directCall fuel top test).toUInt32
   unless rest.isEmpty do throw (IO.userError "unexpected arguments to run-digest-test")
   RunDigestTest.checkDirectCalls fuel top
+  @RunDigestTest.checkTraces ⟨fuel⟩ top
+  IO.println "Driver event history, step counter, allocation and node-label controls passed"
   IO.println "Direct runLinked guards and empty-program control passed"
   let fixture ← IO.FS.readFile "../tests/fixtures/001-return-literal/cabs.json"
   match CabsImport.parseJson fixture with

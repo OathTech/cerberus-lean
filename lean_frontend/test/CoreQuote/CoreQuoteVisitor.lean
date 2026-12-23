@@ -5,7 +5,7 @@ import Core_run_aux
    datatype declarations, never CerbQuote or its output. Run from lean_frontend:
    ../scripts/capped lake env lean test/CoreQuote/CoreQuoteVisitor.lean > ../.tmp/visitor.txt
    Replace the marked block in test/Unit/CoreQuoteTest.lean with its output.
-   Fmap's function field is deliberately left to the separate syntax check.
+   Fmap and Fset comparators are deliberately left to the separate syntax check.
    All other constructor arguments are visited, including both Pos filenames. -/
 open Lean Meta Elab Command
 namespace CoreQuoteVisitor
@@ -32,7 +32,7 @@ private partial def collect (ty : Expr) (seen : IO.Ref (Array Expr)) : MetaM Uni
   for ctor in info.ctors do
     for ft in (← ctorFields ty ctor) do
       if ft.isForall then
-        unless n == ``Fmap do throwError "unexpected function in {ctor}"
+        unless n == ``Fmap || n == ``Fset do throwError "unexpected function in {ctor}"
       else collect ft seen
 
 run_cmd liftTermElabM do
@@ -56,7 +56,7 @@ run_cmd liftTermElabM do
       let .inductInfo info ← getConstInfo n | throwError "not inductive: {ty}"
       if !heads.contains n then
         heads := heads.push n
-        if ![``List, ``Option, ``Prod, ``Fmap, ``Pmap, ``Pset].contains n then
+        if ![``List, ``Option, ``Prod, ``Fmap, ``Pmap, ``Fset, ``Pset].contains n then
           ctors := ctors + info.ctors.length
       if n == ``List then
         let some elementType := ty.getAppArgs[0]? | throwError "List without an element type"
@@ -82,8 +82,8 @@ run_cmd liftTermElabM do
           let .str _ shortName := ctor | throwError "unexpected constructor name {ctor}"
           IO.println s!"  | .{shortName} {String.intercalate " " vars.toList} => .node \"{ctor}\" #[{String.intercalate ", " args.toList}]"
   IO.println "end\n-- END DATATYPE VISITOR"
-  unless ctors == 641 && heads.size == 81 do  -- 641 since the merge-base bump stage 1 (cee382443: UB_unspec_if/while/switch)
+  unless ctors == 641 && heads.size == 82 do  -- 641 since the merge-base bump stage 1 (cee382443: UB_unspec_if/while/switch)
     throwError "inventory drift: {ctors} model constructors, {heads.size} container/model heads"
-  IO.println s!"-- {ctors} model constructors; {types.size} instantiated types; 75 model + 6 container heads."
+  IO.println s!"-- {ctors} model constructors; {types.size} instantiated types; 75 model + 7 container heads."
 
 end CoreQuoteVisitor

@@ -898,6 +898,329 @@
         "stdout_sha256": "31d830147677be470482993072f572f237cbb31475bbfcb9dd0a4bbe11d490f9",
         "diagnostic_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
       }
+    },
+    "coverage/atomic/atomic-001-store-bool.c": {
+      "class": "shared-model-fix",
+      "citation": [
+        "lean_frontend/docs/upstream-tray/106-atomic-value-conversion.md"
+      ],
+      "rationale": "An integer value of 256 must become true for atomic_bool. Pristine sends 256 straight to the byte encoder and aborts. The fork returns 1 (C17 7.17.7.1, 6.3.1.2).",
+      "upstream": {
+        "status": 125,
+        "stdout_sha256": "f6bf4bd768e44c716c190777c251c4e6986abdda7fc0b7efedaea6b6bbb63b29",
+        "diagnostic_sha256": "c6b7580d2564740e71b486d80ec88ede2b1a55fdcab774a9cc6d30765cd53792"
+      },
+      "fork": {
+        "status": 0,
+        "stdout_sha256": "357e638ad0448f0da0710c0577b235fcdc8288054869e107d57cbb7d5c6bdb3d",
+        "diagnostic_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      }
+    },
+    "coverage/atomic/atomic-002-init-byte.c": {
+      "class": "shared-model-fix",
+      "citation": [
+        "lean_frontend/docs/upstream-tray/106-atomic-value-conversion.md"
+      ],
+      "rationale": "Atomic scalar initialization uses assignment conversion. Pristine aborts encoding 259, which converts to unsigned char 3 on this target (C17 6.7.9 paragraph 11, 6.3.1.3).",
+      "upstream": {
+        "status": 125,
+        "stdout_sha256": "d350312abb89b6890ba576c24a8d94f198a9bc37670449deea4780ef414c36bf",
+        "diagnostic_sha256": "c6b7580d2564740e71b486d80ec88ede2b1a55fdcab774a9cc6d30765cd53792"
+      },
+      "fork": {
+        "status": 0,
+        "stdout_sha256": "d241d1e6baf0ac9cd9c61df057f20faded69b95fb0ccd724250a017d8f3cdbbf",
+        "diagnostic_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      }
+    },
+    "coverage/atomic/atomic-003-in-range.c": {
+      "class": "shared-model-fix",
+      "citation": [
+        "lean_frontend/docs/upstream-tray/106-atomic-value-conversion.md"
+      ],
+      "rationale": "Pristine represents each atomic Boolean as 2, yielding 222 across static and automatic initialization and explicit store. All three must convert to true, yielding 111 (C17 6.3.1.2).",
+      "upstream": {
+        "status": 0,
+        "stdout_sha256": "b6e0c00630c005c28b7e1abde3e3bb1d51459e391aa23af8425a88e760844819",
+        "diagnostic_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "fork": {
+        "status": 0,
+        "stdout_sha256": "445ee4984c50407bfa1a5702e569ce763ac412dc28051eb5e402396397e91a13",
+        "diagnostic_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      }
+    },
+    "coverage/atomic/atomic-004-static-byte.c": {
+      "class": "shared-model-fix",
+      "citation": [
+        "lean_frontend/docs/upstream-tray/106-atomic-value-conversion.md"
+      ],
+      "rationale": "The static initializer -1 converts to 255 for an unsigned byte. Pristine aborts on the unconverted negative integer (C17 6.3.1.3, 6.7.9 paragraph 11).",
+      "upstream": {
+        "status": 125,
+        "stdout_sha256": "96fd0af75c4331f73d3dec954235b57a0ddd4489925f2df139296e7f41e4f769",
+        "diagnostic_sha256": "f45fae2459356e82add5e00f249bfb05481809da60cf8ef08234999c91861977"
+      },
+      "fork": {
+        "status": 0,
+        "stdout_sha256": "b16d48514585b2e9637f49b1f11c0763d4068900fedce1fedb97154ab96cd650",
+        "diagnostic_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      }
+    },
+    "coverage/atomic/atomic-005-literals.c": {
+      "class": "shared-model-fix",
+      "citation": [
+        "lean_frontend/docs/upstream-tray/106-atomic-value-conversion.md"
+      ],
+      "rationale": "Compound literals use initializer conversions (C17 6.5.2.5 paragraph 6). Pristine aborts. The two Boolean results are 1 and both unsigned bytes are 3, giving 1313.",
+      "upstream": {
+        "status": 125,
+        "stdout_sha256": "d350312abb89b6890ba576c24a8d94f198a9bc37670449deea4780ef414c36bf",
+        "diagnostic_sha256": "c6b7580d2564740e71b486d80ec88ede2b1a55fdcab774a9cc6d30765cd53792"
+      },
+      "fork": {
+        "status": 0,
+        "stdout_sha256": "21c0f252d7c66554dbd8da01e3d570f6c3a33ea58194b360d72c23fdcce30e71",
+        "diagnostic_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      }
+    },
+    "coverage/atomic/atomic-006-arguments.c": {
+      "class": "shared-model-fix",
+      "citation": [
+        "lean_frontend/docs/upstream-tray/106-atomic-value-conversion.md"
+      ],
+      "rationale": "Pristine aborts on the pre-increment value 259 of the desired argument. Converting that value to 3 while evaluating each argument once gives 33 (C17 6.5.2.2, 7.17.7.1).",
+      "upstream": {
+        "status": 125,
+        "stdout_sha256": "d350312abb89b6890ba576c24a8d94f198a9bc37670449deea4780ef414c36bf",
+        "diagnostic_sha256": "c6b7580d2564740e71b486d80ec88ede2b1a55fdcab774a9cc6d30765cd53792"
+      },
+      "fork": {
+        "status": 0,
+        "stdout_sha256": "65f592eb71540a1c556bbda90b4da36cb37750c1288e76b8a9493f6a03816646",
+        "diagnostic_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      }
+    },
+    "coverage/atomic/atomic-008-scalar.c": {
+      "class": "shared-model-fix",
+      "citation": [
+        "lean_frontend/docs/upstream-tray/106-atomic-value-conversion.md"
+      ],
+      "rationale": "Pristine sends an integer zero to pointer storage. The fork forms a null pointer and performs the pointer and fractional Boolean conversions, giving 31 (C17 6.3.2.3, 6.3.1.2).",
+      "upstream": {
+        "status": 125,
+        "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "diagnostic_sha256": "810de1fca204d51fd5f628eefb98f07d634d26cf5f7fc71f2bf03e5fc90b0756"
+      },
+      "fork": {
+        "status": 0,
+        "stdout_sha256": "1a7a6516e282fd955f4400e349a2ab4c96247f52074a34e64b6aaf95e773926d",
+        "diagnostic_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      }
+    },
+    "coverage/atomic/atomic-009-float-range.c": {
+      "class": "shared-model-fix",
+      "citation": [
+        "lean_frontend/docs/upstream-tray/106-atomic-value-conversion.md"
+      ],
+      "rationale": "Converting the floating value 259.0 to unsigned char is undefined (C17 6.3.1.4 paragraph 1). Pristine aborts on the store. The fork reports UB017 at conversion.",
+      "upstream": {
+        "status": 125,
+        "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "diagnostic_sha256": "3bda972b6e25b9a922e4dbc6d3989c36491aeadac6ef30695b8e2907e4f99b77"
+      },
+      "fork": {
+        "status": 1,
+        "stdout_sha256": "ac3d7ab7e69fc9ef35022e9d387a868fdd059d566f0fa296906d3d1ac980e550",
+        "diagnostic_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      }
+    },
+    "coverage/atomic/atomic-010-store-order.c": {
+      "class": "shared-model-fix",
+      "citation": [
+        "lean_frontend/docs/upstream-tray/106-atomic-value-conversion.md"
+      ],
+      "rationale": "C17 7.17.7.1 paragraph 2 excludes acquire on a store. Pristine misses the named enum order and returns 2. The fork reports UB205 when the store executes.",
+      "upstream": {
+        "status": 0,
+        "stdout_sha256": "51dde78f1fa718383e9d9f86fc59cdd40dd73add77ea071a60d7f9160916bf23",
+        "diagnostic_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "fork": {
+        "status": 1,
+        "stdout_sha256": "423fce265325d58a3dc1957c216623f264569b64db7d91c7cfb662fc93bf46f4",
+        "diagnostic_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      }
+    },
+    "coverage/atomic/atomic-011-load-order.c": {
+      "class": "shared-model-fix",
+      "citation": [
+        "lean_frontend/docs/upstream-tray/106-atomic-value-conversion.md"
+      ],
+      "rationale": "C17 7.17.7.2 paragraph 2 excludes release on a load. Pristine misses the named enum order and returns 0. The fork reports UB206 when the load executes.",
+      "upstream": {
+        "status": 0,
+        "stdout_sha256": "7545e238796d4104f178965d612abdf2dcfe2f580513fbde5b41b6800308522f",
+        "diagnostic_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "fork": {
+        "status": 1,
+        "stdout_sha256": "10177e0c6fe55f0ca7974d94c44280012481d412795ffce191d6e94502b732c6",
+        "diagnostic_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      }
+    },
+    "coverage/atomic/atomic-012-dead-order.c": {
+      "class": "shared-model-fix",
+      "citation": [
+        "lean_frontend/docs/upstream-tray/106-atomic-value-conversion.md"
+      ],
+      "rationale": "The order restrictions apply to executed operations. Pristine diagnoses UB205 for a numeric order in a dead branch. Neither that branch nor the sizeof operand executes here, so the fork returns 1.",
+      "upstream": {
+        "status": 1,
+        "stdout_sha256": "448bcfd8fd3d6ff92fe0742a22f14069071656adb84039772f2a4c1e1beb75fe",
+        "diagnostic_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "fork": {
+        "status": 0,
+        "stdout_sha256": "357e638ad0448f0da0710c0577b235fcdc8288054869e107d57cbb7d5c6bdb3d",
+        "diagnostic_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      }
+    },
+    "coverage/atomic/atomic-014-assignment-result.c": {
+      "class": "shared-model-fix",
+      "citation": [
+        "lean_frontend/docs/upstream-tray/106-atomic-value-conversion.md"
+      ],
+      "rationale": "The value of an assignment to an atomic object has the non-atomic type after lvalue conversion (C17 6.5.16 paragraph 3, 6.3.2.1). Pristine rejects the result as an initializer. Both evaluated and type-only checks give 111 on the fork.",
+      "upstream": {
+        "status": 1,
+        "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "diagnostic_sha256": "b716702063f906642ba07ffb2eefd07930865bbf3664f50d940f10e8f9c0cc4d"
+      },
+      "fork": {
+        "status": 0,
+        "stdout_sha256": "445ee4984c50407bfa1a5702e569ce763ac412dc28051eb5e402396397e91a13",
+        "diagnostic_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      }
+    },
+    "coverage/atomic/atomic-015-array-control.c": {
+      "class": "shared-model-fix",
+      "citation": [
+        "lean_frontend/docs/upstream-tray/106-atomic-value-conversion.md"
+      ],
+      "rationale": "Direct array members of qualified lvalues retain the enclosing qualifiers on decay (C17 6.5.2.3, 6.7.3, 6.3.2.1). Pristine gives 200. The Boolean conversion and both qualifier checks give 111 on the fork.",
+      "upstream": {
+        "status": 0,
+        "stdout_sha256": "42d95649e27859bde9c67fac4f5396c33a585276a04b8897bed9660fd0800315",
+        "diagnostic_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "fork": {
+        "status": 0,
+        "stdout_sha256": "445ee4984c50407bfa1a5702e569ce763ac412dc28051eb5e402396397e91a13",
+        "diagnostic_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      }
+    },
+    "coverage/atomic/atomic-016-generic.c": {
+      "class": "shared-model-fix",
+      "citation": [
+        "lean_frontend/docs/upstream-tray/106-atomic-value-conversion.md"
+      ],
+      "rationale": "Postfix and assignment results have the non-atomic value type (C17 6.5.2.4, 6.5.16). Generic selection checks those types without performing an update (6.5.1.1). Pristine gives 0 and the fork gives 111.",
+      "upstream": {
+        "status": 0,
+        "stdout_sha256": "7545e238796d4104f178965d612abdf2dcfe2f580513fbde5b41b6800308522f",
+        "diagnostic_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "fork": {
+        "status": 0,
+        "stdout_sha256": "445ee4984c50407bfa1a5702e569ce763ac412dc28051eb5e402396397e91a13",
+        "diagnostic_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      }
+    },
+    "coverage/atomic/atomic-017-param-bool.c": {
+      "class": "shared-model-fix",
+      "citation": [
+        "lean_frontend/docs/upstream-tray/106-atomic-value-conversion.md"
+      ],
+      "rationale": "The assignment y = 2 has int value 2. Pristine rejects it as atomic. The fork converts the argument to true before the fixed parameter store (C17 6.5.16 \u00b63, 6.5.2.2 \u00b67, 6.3.1.2).",
+      "upstream": {
+        "status": 1,
+        "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "diagnostic_sha256": "57e05694154862e25f0bc2cd0934785c8c97b425191f621aeffb6ca36749d6c5"
+      },
+      "fork": {
+        "status": 0,
+        "stdout_sha256": "357e638ad0448f0da0710c0577b235fcdc8288054869e107d57cbb7d5c6bdb3d",
+        "diagnostic_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      }
+    },
+    "coverage/atomic/atomic-018-param-narrow.c": {
+      "class": "shared-model-fix",
+      "citation": [
+        "lean_frontend/docs/upstream-tray/106-atomic-value-conversion.md"
+      ],
+      "rationale": "The assignment y = 259 has int value 259. Pristine rejects it as atomic. The fork converts to unsigned char before storing the parameter, yielding 3 on the target (C17 6.5.16 \u00b63, 6.5.2.2 \u00b67, 6.3.1.3 \u00b62).",
+      "upstream": {
+        "status": 1,
+        "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "diagnostic_sha256": "84a3a1c0b12cd3601b7fa2b17ee6e99cfdd6f7a91fb775b833c038140c0c477f"
+      },
+      "fork": {
+        "status": 0,
+        "stdout_sha256": "d241d1e6baf0ac9cd9c61df057f20faded69b95fb0ccd724250a017d8f3cdbbf",
+        "diagnostic_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      }
+    },
+    "coverage/atomic/atomic-019-param-pointer.c": {
+      "class": "shared-model-fix",
+      "citation": [
+        "lean_frontend/docs/upstream-tray/106-atomic-value-conversion.md"
+      ],
+      "rationale": "Pristine attempts a pointer store into a Boolean object and fails internally. The fork converts the non-null and null arguments to 1 and 0 before the parameter stores, yielding 10 (C17 6.5.2.2 \u00b67, 6.3.1.2).",
+      "upstream": {
+        "status": 125,
+        "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "diagnostic_sha256": "16f70751f554b1d5ae1ac0af2ff5b9a2507b701a1aa5b8f8ccbcd339ba61c8cf"
+      },
+      "fork": {
+        "status": 0,
+        "stdout_sha256": "368b97500580f5f79645c023f39c8d3ba9652c714fb41531b7c15c49b2cb69c9",
+        "diagnostic_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      }
+    },
+    "coverage/atomic/atomic-020-return-range.c": {
+      "class": "shared-model-fix",
+      "citation": [
+        "lean_frontend/docs/upstream-tray/106-atomic-value-conversion.md"
+      ],
+      "rationale": "Pristine rejects the atomic assignment result. The fork converts the double value to int at return, including when discarded, and reports UB017 for the out-of-range 1e40 (C17 6.5.16 \u00b63, 6.8.6.4 \u00b63, 6.3.1.4 \u00b61).",
+      "upstream": {
+        "status": 1,
+        "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "diagnostic_sha256": "3680d8f469cd57701a3823725c5815db5d4c3751254a6944c11e5417653b4202"
+      },
+      "fork": {
+        "status": 1,
+        "stdout_sha256": "f5b948e4729b99620b2188810468927c4f0cef5b108b5f660abc1b5470dc286d",
+        "diagnostic_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      }
+    },
+    "coverage/atomic/atomic-021-conditional.c": {
+      "class": "shared-model-fix",
+      "citation": [
+        "lean_frontend/docs/upstream-tray/106-atomic-value-conversion.md"
+      ],
+      "rationale": "A pointer conditional inherits the union of the referenced qualifiers (C17 6.5.15 \u00b66). Pristine uses only the first arm and returns 10. The fork preserves const in either order and combines const with volatile, returning 111.",
+      "upstream": {
+        "status": 0,
+        "stdout_sha256": "368b97500580f5f79645c023f39c8d3ba9652c714fb41531b7c15c49b2cb69c9",
+        "diagnostic_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "fork": {
+        "status": 0,
+        "stdout_sha256": "445ee4984c50407bfa1a5702e569ce763ac412dc28051eb5e402396397e91a13",
+        "diagnostic_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      }
     }
   }
 }

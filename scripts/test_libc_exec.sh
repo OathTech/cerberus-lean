@@ -66,6 +66,8 @@ TIMEOUT_SECS="${TIMEOUT_SECS:-300}"
 # 2026-09-02]) replacing the arc-5 `ulimit -v 4000000`. A cap breach (exit
 # 137 + capped's OOM-KILLED witness banner) is status KILL, never MATCH.
 
+fixture_only=false
+if observation_fixture_requested "$@"; then fixture_only=true; fi
 RECORD_BASELINE=false
 [[ "${1:-}" == "--record-baseline" ]] && RECORD_BASELINE=true
 
@@ -162,6 +164,12 @@ EXH_DIR="$PROJECT_ROOT/tests/libc_exec/exhaustive"
 if [[ -d "$EXH_DIR" ]]; then
     compgen -G "$EXH_DIR/*.c" > /dev/null || fail "empty exhaustive corpus: $EXH_DIR"
     for tu in "$EXH_DIR"/*.c; do ROWS+=("exhaustive|$tu"); done
+fi
+
+if $fixture_only; then
+    ROWS=("first|$PROJECT_ROOT/tests/libc_exec/002-puts.c")
+    grep '^002-puts ' "$BASELINE" > "$OUTPUT_DIR/fixture.expected" || fail "missing 002-puts baseline"
+    BASELINE="$OUTPUT_DIR/fixture.expected"
 fi
 
 : > "$OUTPUT_DIR/baseline.new"
@@ -281,7 +289,11 @@ if $RECORD_BASELINE; then
     exit 0
 fi
 if diff -u "$BASELINE" "$OUTPUT_DIR/baseline.new" > "$OUTPUT_DIR/baseline.diff"; then
-    echo "ALL MATCH RECORDED BASELINE"
+    if $fixture_only; then
+        echo "002-puts fixture matches the recorded baseline"
+    else
+        echo "ALL MATCH RECORDED BASELINE"
+    fi
     exit 0
 else
     echo "DRIFT from recorded baseline (regression OR unrecorded improvement):"

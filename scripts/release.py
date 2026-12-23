@@ -13,6 +13,7 @@ from dataclasses import asdict, dataclass
 from datetime import datetime, timezone
 import hashlib
 import json
+import math
 import os
 from pathlib import Path
 import re
@@ -123,10 +124,41 @@ def source_identity(root=None):
     diff = subprocess.check_output(['git', 'diff', '--no-ext-diff', '--binary', 'HEAD'], cwd=root)
     untracked = subprocess.check_output(['git', 'ls-files', '--others', '--exclude-standard', '-z'], cwd=root)
     extra = {os.fsdecode(name): sha(root / os.fsdecode(name)) for name in untracked.split(b'\0') if name}
+    # Like check_external_pin.sh, refuse to vouch for paths that Git
+    # might skip even with an explicit untracked-files setting.
+    index = subprocess.check_output(['git', 'ls-files', '-v', '-z', '--full-name', '--', ':/'], cwd=root)
+    hidden = [os.fsdecode(row) for row in index.split(b'\0') if row[:1].islower() or row[:1] == b'S']
     return {'head': run_text(['git', 'rev-parse', 'HEAD'], root),
             'branch': run_text(['git', 'branch', '--show-current'], root),
-            'status': run_text(['git', 'status', '--short'], root),
+            'status': run_text(['git', 'status', '--porcelain', '--untracked-files=all',
+                                '--ignore-submodules=none'], root), 'hidden_index_entries': hidden,
             'diff_sha256': hashlib.sha256(diff).hexdigest(), 'untracked_sha256': extra}
+
+
+def clean_identity(identity):
+    return (not identity['status'] and not identity['hidden_index_entries']
+            and not identity['untracked_sha256'] and identity['diff_sha256'] == hashlib.sha256(b'').hexdigest())
+
+
+def lem_runtime_checkout(root):
+    package = root / 'lean_frontend/.lake/packages/LemLib'
+    row = {'present': package.is_dir(), 'resolved': str(package.resolve())}
+    if not row['present']:
+        return row
+    if Path(run_text(['git', 'rev-parse', '--show-toplevel'], package)).resolve() != package.resolve():
+        return {**row, 'error': 'LemLib is not the root of its own checkout'}
+    row.update(source_identity(package))
+    try:
+        manifest = json.loads((root / 'lean_frontend/lake-manifest.json').read_text())
+        pin, = [p['rev'] for p in manifest['packages'] if p['name'] == 'LemLib']
+    except (ValueError, KeyError, TypeError, OSError) as exc:
+        return {**row, 'error': f'cannot read a unique LemLib manifest revision: {exc}'}
+    row['expected_head'] = pin
+    if row['head'] != pin:
+        row['error'] = 'LemLib HEAD differs from the manifest revision'
+    elif not clean_identity(row):
+        row['error'] = 'LemLib requires a clean checkout without hidden index entries'
+    return row
 
 
 REQUIRED_ARTIFACTS = ['lean_frontend/lean-toolchain', 'lean_frontend/lakefile.toml',
@@ -175,10 +207,7 @@ def artifacts(root=None):
         if binary:
             flag = '-version' if executable == 'ocamlc' else '--version'
             records[executable].update(sha256=sha(Path(binary)), version=run_text([binary, flag], root))
-    package = root / 'lean_frontend/.lake/packages/LemLib'
-    records['lem_runtime_checkout'] = {'present': package.is_dir()}
-    if package.is_dir():
-        records['lem_runtime_checkout'].update(source_identity(package))
+    records['lem_runtime_checkout'] = lem_runtime_checkout(root)
     # Resolve the installed Lean binary without executing an uncapped Lean
     # process. Lake build logs independently record the actual invocations.
     toolchain = (root / 'lean_frontend/lean-toolchain')
@@ -214,6 +243,9 @@ def artifact_issues(records, before=None):
     issues = [key for key, value in records.items() if value.get('present') is False or value.get('error')]
     if before is not None:
         issues += ['lost inventory entry: '+key for key in sorted(set(before)-set(records))]
+        issues += ['new inventory entry: '+key for key in sorted(set(records)-set(before))]
+        issues += ['changed inventory entry: '+key for key in sorted(set(records) & set(before))
+                   if records[key] != before[key]]
     return issues
 
 
@@ -346,13 +378,21 @@ def main():
         lane.id == key or lane.id.startswith(key + '.') for key in args.lane)]
     if args.lane and any(not any(l.id == key or l.id.startswith(key + '.') for l in selected) for key in args.lane):
         parser.error('unknown lane selection for this mode')
-    if args.lane_timeout <= 0:
-        parser.error('lane timeout must be positive')
+    if not math.isfinite(args.lane_timeout) or args.lane_timeout <= 0:
+        parser.error('lane timeout must be finite and positive')
+    if not __debug__ or os.environ.get('PYTHONOPTIMIZE', '') not in ('', '0'):
+        parser.error('Python optimization can disable assertions in validation scripts')
     stamp = datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%S.%fZ')
     out = Path(args.out).resolve() if args.out else ROOT / '.tmp/release' / stamp
-    out.mkdir(parents=True, exist_ok=False)
     before = source_identity()
+    complete_selection = len(selected) == len(eligible)
+    full_gate = args.mode == 'full' and complete_selection
+    if full_gate and not clean_identity(before):
+        parser.error('full validation requires a clean commit without hidden index entries. '
+                     'Use --mode fast or --lane during development')
+    out.mkdir(parents=True, exist_ok=False)
     report = {'schema': 2, 'started_utc': stamp, 'mode': args.mode,
+              'source_kind': 'commit' if clean_identity(before) else 'development',
               'membership_sha256': sha(ROOT / 'scripts/LADDER.md'),
               'catalogue': [asdict(lane) for lane in lanes], 'source_before': before,
               'artifacts_before': safe_inventory(artifacts), 'external_inputs_before': safe_inventory(external_inputs), 'selected': [l.id for l in selected],
@@ -363,6 +403,16 @@ def main():
                   'CERB_MEM_MAX', 'CERB_TEST_MEM_MAX', 'TIMEOUT_SECS', 'DUNE_CACHE', 'SKIP_BUILD', 'GCC_BIN',
                   'CERB_ORACLE_BIN_OVERRIDE', 'CERB_LEAN_BIN_OVERRIDE',
                   'CERB_DRIVER_FRESH_OVERRIDE', 'CERB_FORK_DRIFT_DEV_SKIP', 'TERM', 'NO_COLOR']}}
+    # A missing input or wrong dependency cannot be repaired by running
+    # the ladder. Record the reason and skip dispatch before spending hours.
+    if full_gate:
+        problems = artifact_issues(report['artifacts_before']) + artifact_issues(report['external_inputs_before'])
+        if problems:
+            report.update(status='failed', artifact_issues=problems, selection_complete=complete_selection,
+                          finished_utc=datetime.now(timezone.utc).isoformat())
+            write_report(out / 'report.json', report)
+            print(f'Invalid full validation inputs: {", ".join(problems)}. See {out}/report.json', file=sys.stderr)
+            return 1
     write_report(out / 'report.json', report)
     print(f'Release evidence: {out}', flush=True)
     previous_handlers = {sig: signal.getsignal(sig) for sig in (signal.SIGINT, signal.SIGTERM)}
@@ -400,7 +450,6 @@ def main():
     report['artifact_issues'] = artifact_issues(report['artifacts_after'], report['artifacts_before']) + artifact_issues(report['external_inputs_after'], report['external_inputs_before'])
     unchanged = (before == report['source_after'] and
                  report['external_inputs_before'] == report['external_inputs_after'])
-    complete_selection = len(selected) == len(eligible)
     good = (not report['artifact_issues'] and not report.get('interrupted_signal') and len(report['lanes']) == len(selected)
             and all(row['status'] in ('passed', 'reported') for row in report['lanes']))
     override = any(report['environment'].get(key) for key in [

@@ -234,7 +234,11 @@ def lookupSignature (file1 : file core_run_annotation) (fsym : sym) :
     driverM (ctype × List ctype) :=
   match fmapLookupBy (fun (s1 s2 : sym) => ordCompare s1 s2) fsym
       file1.funinfo with
-  | some (_, _, retTy, ptys, _, _) => nd_return (retTy, List.map Prod.snd ptys)
+  -- Even zero variadic arguments require the hidden argument list.
+  -- mkCallSite implements the fixed-parameter convention only.
+  | some (_, _, _, _, true, _) => kill (Other (DErr_other
+      "driveCall: refused — --call does not support variadic functions"))
+  | some (_, _, retTy, ptys, false, _) => nd_return (retTy, List.map Prod.snd ptys)
   | none => kill (Other (DErr_other
       "driveCall: no funinfo for the designated function"))
 
@@ -271,7 +275,8 @@ def allocErrno [LemFuel] [CerberusImpl.ImplProfile] [CerbGlobal.Switches] (enumD
 /-- Stage: park the rendered call site in thread 0's arena (drive's
     thread-state update, driver.lem:1870-1880, with `main_sym` := `fsym`),
     run the driver loop, finalize. -/
-def callFinish [LemFuel] [CerberusImpl.ImplProfile] [CerbGlobal.Switches] (enumDefs : Fmap sym integerType) (tagDefs : Fmap sym (CerbLocation.Loc × tag_definition))
+def callFinish [LemFuel] [CerberusImpl.ImplProfile] [CerbGlobal.Switches]
+    [CerbUtils.TraceMode] (enumDefs : Fmap sym integerType) (tagDefs : Fmap sym (CerbLocation.Loc × tag_definition))
     (tid0 : Nat) (fsym : sym) (callExpr : CE) (errno_ptr_val : CerbMem.PointerValue) :
     driverM driver_result :=
   nd_bind get_thread_states
@@ -299,7 +304,8 @@ def callFinish [LemFuel] [CerberusImpl.ImplProfile] [CerbGlobal.Switches] (enumD
     0's arena, run the driver loop, finalize. Structure is `drive`
     (driver.lem:1727) with the documented substitutions (header) — every
     combinator is the generated driver's own. -/
-def driveCall [LemFuel] [CerberusImpl.ImplProfile] [CerbGlobal.Switches] (enumDefs : Fmap sym integerType) (tagDefs : Fmap sym (CerbLocation.Loc × tag_definition))
+def driveCall [LemFuel] [CerberusImpl.ImplProfile] [CerbGlobal.Switches]
+    [CerbUtils.TraceMode] (enumDefs : Fmap sym integerType) (tagDefs : Fmap sym (CerbLocation.Loc × tag_definition))
     (digest : String) (file1 : file core_run_annotation) (fname : String)
     (args : List value) : driverM driver_result :=
   nd_bind (driver_globals enumDefs tagDefs false file1) (fun (tid0 : Nat) =>
