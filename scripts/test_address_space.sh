@@ -83,16 +83,15 @@ BOUNDS=(64 32 8)
 SEP=' ;; '   # joins one case's verdict tokens (exhaustive mode may yield several); a token containing it is refused
 
 EXPECT_FILE="$DEFAULT_EXPECT"; RECORD=false; SELFTEST=false
-while [[ $# -gt 0 ]]; do
-    case "$1" in
-        --expectations) EXPECT_FILE="$2"; shift 2 ;;
-        --record-expectations) RECORD=true; shift ;;
-        --selftest) SELFTEST=true; shift ;;
-        -h|--help) sed -n '2,45p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
-        *) echo "Error: unknown option $1 (see --help)" >&2; exit 1 ;;
-    esac
-done
 fail() { echo "FAIL: $*" >&2; exit 1; }
+case "$#:${1:-}" in
+    0:) ;;
+    2:--expectations) EXPECT_FILE="$2" ;;
+    1:--record-expectations) RECORD=true ;;
+    1:--selftest) SELFTEST=true ;;
+    1:-h|1:--help) sed -n '2,69p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    *) fail "expected one mode only (see --help)" ;;
+esac
 
 [[ -d "$CORPUS" ]] || fail "corpus not found: $CORPUS"
 mapfile -t PROGRAMS < <(cd "$CORPUS" && ls *.c 2>/dev/null | LC_ALL=C sort)
@@ -204,10 +203,15 @@ if $SELFTEST; then
     echo "test_address_space: SELFTEST — planting on scratch copies of the expectations (loud plant banner; the committed file is untouched)"
     W=$(mktemp -d "$RUN/plants.XXXXXX") || fail "mktemp failed"
     fails=0
-    expect_red() {  # <label> <expectations-file>
-        local out; out=$(check_expectations "$2" "$OBSERVED"); local rc=$?
-        if [[ $rc -ne 0 ]]; then echo "  PLANT OK   [$1] -> $(grep -m1 'EXPECT FAIL' <<<"$out")"
-        else echo "  PLANT FAIL [$1]: the doctored expectations were ACCEPTED"; fails=$((fails + 1)); fi
+    expect_red() {  # <label> <expectations file> <specific diagnostic>
+        local out rc=0
+        out=$(check_expectations "$2" "$OBSERVED") || rc=$?
+        if [[ $rc == 1 && "$out" == *"$3"* ]]; then
+            echo "  PLANT OK   [$1] -> $out"
+        else
+            echo "  PLANT FAIL [$1]: expected '$3', got exit $rc: $out" >&2
+            fails=$((fails + 1))
+        fi
     }
     # P1: THE DISCRIMINATOR forged to its VERIFIED pre-fix observation (audit F2): window-char-int7@32 —
     # old allocator ACTIVE at address 2 (executed: c4-old-allocator-probe), the program returns the
@@ -225,20 +229,20 @@ for line in open(src):
     out.append(line)
 open(dst, 'w').write(''.join(out))
 PY
-    expect_red "P1 the discriminator window-char-int7@32 forged to its DERIVED pre-fix observation (Specified(2) — the executed old allocation at address 2 + the program's return expression — where the kill is pinned)" "$W/p1.txt"
-    expect_red "P2 missing expectations file" "$W/does-not-exist.txt"
+    expect_red "P1 the discriminator window-char-int7@32 forged to its DERIVED pre-fix observation (Specified(2) — the executed old allocation at address 2 + the program's return expression — where the kill is pinned)" "$W/p1.txt" 'window-char-int7 top=32: expected [VAL:{value: "Specified(2)"'
+    expect_red "P2 missing expectations file" "$W/does-not-exist.txt" 'expectations file not found'
     grep -v '^#' "$DEFAULT_EXPECT" | head -n -1 > "$W/p3.txt"
-    expect_red "P3 truncated expectations (last row dropped)" "$W/p3.txt"
+    expect_red "P3 truncated expectations (last row dropped)" "$W/p3.txt" 'observed but NOT in the expectations file'
     { cat "$DEFAULT_EXPECT"; printf 'absent-program\t64\tVAL:{value: "Specified(0)", stdout: "", stderr: "", blocked: "false"}\n'; } > "$W/p4.txt"
-    expect_red "P4 a row for a case this run never produced" "$W/p4.txt"
+    expect_red "P4 a row for a case this run never produced" "$W/p4.txt" 'absent-program top=64: pinned in the expectations file but NOT a case'
     # audit F3 (2026-09-18): the same doctored rows WITHOUT a trailing newline — the pre-fix reader dropped
     # an unterminated final record silently (fail-open); each must be rejected exactly like P4/duplicate/malformed
     { cat "$DEFAULT_EXPECT"; printf 'absent-program\t64\tVAL:{value: "Specified(0)", stdout: "", stderr: "", blocked: "false"}'; } > "$W/p5.txt"
-    expect_red "P5 phantom row WITHOUT a final newline" "$W/p5.txt"
+    expect_red "P5 phantom row WITHOUT a final newline" "$W/p5.txt" 'absent-program top=64: pinned in the expectations file but NOT a case'
     { cat "$DEFAULT_EXPECT"; grep -v '^#' "$DEFAULT_EXPECT" | head -n 1 | tr -d '\n'; } > "$W/p6.txt"
-    expect_red "P6 duplicate row WITHOUT a final newline" "$W/p6.txt"
+    expect_red "P6 duplicate row WITHOUT a final newline" "$W/p6.txt" 'duplicate expectations row'
     { cat "$DEFAULT_EXPECT"; printf 'two-ints\t64'; } > "$W/p7.txt"
-    expect_red "P7 malformed row WITHOUT a final newline" "$W/p7.txt"
+    expect_red "P7 malformed row WITHOUT a final newline" "$W/p7.txt" 'malformed expectations row'
     head -c -1 "$DEFAULT_EXPECT" > "$W/p8.txt"
     [[ "$(tail -c 1 "$W/p8.txt")" != "" ]] || fail "selftest premise: p8 still ends with a newline"
     if check_expectations "$W/p8.txt" "$OBSERVED" > "$W/p8.out"; then echo "  PLANT OK   [P8 the committed file with its final newline removed is ACCEPTED (the last row is read)] -> $(grep -m1 'EXPECT OK' "$W/p8.out")"
@@ -274,14 +278,16 @@ PY
     cli_case "P12 --address-space-top 6_4 (an underscore separator) REFUSED on both engines" 6_4 refuse-decimal
     cli_case "P13 --address-space-top 1_8446744073709551615 (a separator inside 2^64 - 1) REFUSED on both engines" 1_8446744073709551615 refuse-decimal
     cli_case "P14 --address-space-top 18446744073709551615 (= 2^64 - 1, the last value of the exclusive bound) ACCEPTED on both engines (window-char-int7 -> Specified(216))" 18446744073709551615 accept 'Specified(216)'
-    echo "  REVERTED (the committed expectations):"
-    if check_expectations "$DEFAULT_EXPECT" "$OBSERVED"; then :; else echo "  PLANT FAIL [control]: the committed expectations are not green" >&2; fails=$((fails + 1)); fi
-    if [[ $fails -eq 0 ]]; then echo "test_address_space: SELFTEST OK (14 plants — P1 the discriminator's derived pre-fix observation, P2 missing file, P3 truncated, P4 phantom row, P5-P7 phantom/duplicate/malformed rows without a final newline all REJECTED; P8 the valid file without a final newline ACCEPTED; P9/P10 the out-of-domain and non-decimal tops REFUSED on both engines, P11 a decimal top accepted; P12/P13 underscore-separated spellings REFUSED on both, P14 2^64 - 1 ACCEPTED on both; the committed file green)"; exit 0; fi
-    echo "test_address_space: SELFTEST FAILED ($fails)" >&2; exit 1
+    if (( fails )); then
+        echo "test_address_space: SELFTEST FAILED ($fails)" >&2
+        exit 1
+    fi
+    echo "  Checking the committed expectations on the same observations"
 fi
 
 echo ""
 if check_expectations "$EXPECT_FILE" "$OBSERVED"; then
+    if $SELFTEST; then echo "test_address_space: SELFTEST OK (14 plants and the committed control)"; fi
     echo "test_address_space: OK ($n_obs cases: LEAN = FORK through the shared codec at tops ${BOUNDS[*]}; every fork observation = its pinned row in $(basename "$EXPECT_FILE"))"
     exit 0
 fi

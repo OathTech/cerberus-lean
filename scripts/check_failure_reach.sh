@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# check_failure_reach.sh — the failure-reach REGISTER gate (Tier B; fuel-pending
+# check_failure_reach.sh — the failure-reach REGISTER gate (Tier A row 1; fuel-pending
 # close-out 2026-09-08 — option C of the pure-failure reachability census,
 # lean_frontend/docs/2026-09-07_pure-failure-reachability-census.md; the TRIPWIRE
 # the parked twin design docs/2026-09-07_pure-failure-correspondence-design.md

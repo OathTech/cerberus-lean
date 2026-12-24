@@ -155,7 +155,7 @@ HEADER = """# failure_reach_register.txt — THE REGISTER of the pure failure si
 # parked twin design (docs/2026-09-07_pure-failure-correspondence-design.md) names: a DISCARDABLE
 # site that is REACHABLE would flip that design from parked to live.
 #
-# One row per site; checked by scripts/check_failure_reach.sh (Tier B) = the live census
+# One row per site; checked by scripts/check_failure_reach.sh (Tier A row 1) = the live census
 # (rebuilt reach log + scripts/failure_census.py + scripts/failure_position.py) against this file,
 # both directions, fail-closed: a new site, a stale row, a moved position class, a DISCARDABLE
 # generated position, an UNREVIEWED class or an edited-but-unsealed row is RED with the rows named.

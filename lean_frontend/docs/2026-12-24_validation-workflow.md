@@ -13,9 +13,9 @@ inputs, and separate approval for landing and pushing.
 This removes two routine repeats. A+B already runs A, and repeating
 row 1 in the primary checkout does not establish which binary is loaded.
 The source and binary freshness checks address that question directly.
-Every table row in the [ladder](../../scripts/LADDER.md) is unchanged.
-The new prose changes the whole-file hash recorded by the runner. The
-parsed commands, arguments and order are identical to `e20b26b48`.
+The scheduling change alone (`dc0c7538f`) altered the whole-file hash
+of the [ladder](../../scripts/LADDER.md) recorded by the runner. The
+parsed commands, arguments and order at that point matched `e20b26b48`.
 
 [USER 2026-12-24] Independent review is required before each mainline
 landing. The person or agent managing the work chooses the scope and
@@ -23,9 +23,9 @@ number of reviewers without a separate approval round.
 
 ## Gate composition for discussion
 
-[AGENT 2026-12-24] These recommendations have **no effect on gate
-membership**. I would first reduce repeated executions inside the
-checks. Keep the full comparisons on real programs while doing this.
+[AGENT 2026-12-24] These recommendations describe the checks as they
+ran on `3c54cd059`. The [subsequent decision](2026-12-24_gate-composition.md)
+records which changes were adopted.
 
 The [A15 run](2026-12-24_a15-landing-record.md) on `3c54cd059` took
 125 minutes. The following elapsed times are rounded from that run.
@@ -55,7 +55,7 @@ checks. The actual post-landing repeat of row 1 took 25 minutes 50 seconds.
 
 ### 1. Narrow B8.2 and strengthen its assertions
 
-[`test_kill_plant.sh`](../../scripts/test_kill_plant.sh#L86) replaces
+[`test_kill_plant.sh`](../../scripts/test_kill_plant.sh) replaces
 Lean with an allocator requesting 5 GiB under a 4 GiB cap. Two of its
 calls alone send that same stub through 45 libc and 105 immaculate
 C cases. The ordinary A5 and B5 lanes already own the full comparisons.
@@ -78,22 +78,22 @@ zero matches under a forced failure. Use a cheap injected failure
 across the full corpus only if that broader assertion is needed.
 The existing [fixture selector](../../scripts/common.sh#L61)
 requires both engine overrides and the
-[immaculate fixture](../../scripts/test_immaculate.sh#L218) omits
+[immaculate fixture](../../scripts/test_immaculate.sh) omits
 `g1-ge-funptr`. Simply adding the fixture flag would lose that control.
 Keep ordinary corpus selection unchanged.
 
 ### 2. Run the same check once
 
-* [A1](../../scripts/test_unit.sh#L335) and B11 both invoke
+* [A1](../../scripts/test_unit.sh) and B11 both invoke
   `check_failure_reach.sh --selftest` and its ordinary check. Each
   invocation builds a [fresh probe](../../scripts/check_failure_reach.sh#L60).
   Keep both checks in A1 and remove the duplicate pair in B11
   (29 seconds in this run).
-* [A12.1](../../scripts/test_address_space.sh#L277) already checks the
+* [A12.1](../../scripts/test_address_space.sh) already checks the
   committed expectations on its real observations after trying altered
   expectations. Use one set of engine results for the A12.2 default
   comparison and the A12.1 mutations. Keep the CLI boundary cases.
-* [A14.1](../../scripts/test_pnvi.sh#L164) runs P7a, P7b, P8a, P8b, P8c
+* [A14.1](../../scripts/test_pnvi.sh) runs P7a, P7b, P8a, P8b, P8c
   and P9 on six programs apiece. Each expects a failure on one named
   program. Target just that program in each of those six runs, reducing
   36 row executions to six. Keep the six-row control, the seven baseline

@@ -57,6 +57,7 @@
 # disposition) on scratch inputs.
 #
 # Usage: ./scripts/test_libc_exec.sh [--record-baseline | --selftest]
+# Internal probes only: --observation-fixture (B9) or --kill-fixture (B8.2).
 set -uo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/common.sh"
 
@@ -67,7 +68,7 @@ TIMEOUT_SECS="${TIMEOUT_SECS:-300}"
 # 137 + capped's OOM-KILLED witness banner) is status KILL, never MATCH.
 
 fixture_only=false
-if observation_fixture_requested "$@"; then fixture_only=true; fi
+if observation_fixture_requested "$@" || kill_fixture_requested "$@"; then fixture_only=true; fi
 RECORD_BASELINE=false
 [[ "${1:-}" == "--record-baseline" ]] && RECORD_BASELINE=true
 

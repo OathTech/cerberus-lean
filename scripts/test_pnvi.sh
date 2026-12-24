@@ -99,6 +99,12 @@ if [[ "$MODE" == selftest ]]; then
     # minimal/073-exit.libc: a BOTH_FAIL row (Error/Error equal modulo symbol numbering) for the
     # BOTH_FAIL plants (P8b, P8c).
     SEL='^(litmus/(pointer_from_int_disambiguation_1|cheri_03_ii|provenance_basic_using_uintptr_t_global_yx)|witness/r05-abst-double-alloc-union-punning|pkvm/pkvm-alloc|minimal/073-exit\.libc)$'
+    # Run each engine fault on the row whose diagnostic we check. The
+    # six-row control exercises all modes and supplies the baseline cases.
+    pointer_row='^litmus/pointer_from_int_disambiguation_1$'
+    bounds_row='^litmus/cheri_03_ii$'
+    crash_row='^litmus/provenance_basic_using_uintptr_t_global_yx$'
+    error_row='^minimal/073-exit\.libc$'
     stub() { # <file> <python body using REAL, args>
         printf "#!/usr/bin/env python3\nimport os, re, subprocess, sys\nREAL = '%s'\nargs = sys.argv[1:]\n%s\n" "$2" "$3" > "$1"
         chmod +x "$1"
@@ -163,25 +169,25 @@ os.execv(REAL, [REAL] + args)'
     echo "test_pnvi: SELFTEST — selection $SEL"
     expect "control: unplanted selection" green "" "$SELF" --rows "$SEL" --keep-run "$ST/control"
     expect "P1 Lean ignores the switch (flag stripped)" red 'litmus/pointer_from_int_disambiguation_1: class DIFF' \
-        CERB_LEAN_BIN_OVERRIDE="$ST/lean-strip" "$SELF" --rows "$SEL"
-    expect "P6 Lean refuses everything" red 'lean refused at the CLI' \
-        CERB_LEAN_BIN_OVERRIDE="$ST/lean-refuse" "$SELF" --rows "$SEL"
+        CERB_LEAN_BIN_OVERRIDE="$ST/lean-strip" "$SELF" --rows "$pointer_row"
+    expect "P6 Lean refuses everything" red 'litmus/cheri_03_ii: DIFF — lean refused at the CLI: plant: every input refused' \
+        CERB_LEAN_BIN_OVERRIDE="$ST/lean-refuse" "$SELF" --rows "$bounds_row"
     # P7a/P7b/P8a: the CLASSIFIER's verdict (DIFF by the REFUSAL-CRASH rule), not only the
     # baseline's class pin
-    expect "P7a refusal turned into an unnamed crash" red 'provenance_basic_using_uintptr_t_global_yx: DIFF — the oracle crash names R-PNVI-01/R-PNVI-01b: Lean must refuse with it; lean: CRASH' \
-        CERB_LEAN_BIN_OVERRIDE="$ST/lean-unnamed" "$SELF" --rows "$SEL"
-    expect "P7b refusal mirrored as the oracle's crash (both crash alike)" red 'provenance_basic_using_uintptr_t_global_yx: DIFF — the oracle crash names R-PNVI-01/R-PNVI-01b: Lean must refuse with it; lean: CRASH' \
-        CERB_LEAN_BIN_OVERRIDE="$ST/lean-mirror" "$SELF" --rows "$SEL"
+    expect "P7a refusal turned into an unnamed crash" red 'provenance_basic_using_uintptr_t_global_yx: DIFF — the oracle crash names R-PNVI-01/R-PNVI-01b: Lean must refuse with it; lean: CRASH plant: legacy unattributed panic' \
+        CERB_LEAN_BIN_OVERRIDE="$ST/lean-unnamed" "$SELF" --rows "$crash_row"
+    expect "P7b refusal mirrored as the oracle's crash (both crash alike)" red 'provenance_basic_using_uintptr_t_global_yx: DIFF — the oracle crash names R-PNVI-01/R-PNVI-01b: Lean must refuse with it; lean: CRASH Concrete\.combine_prov: found a Prov_symbolic' \
+        CERB_LEAN_BIN_OVERRIDE="$ST/lean-mirror" "$SELF" --rows "$crash_row"
     expect "P8a oracle combine_prov CRASH vs Lean Error" red 'provenance_basic_using_uintptr_t_global_yx: DIFF — the oracle crash names R-PNVI-01/R-PNVI-01b: Lean must refuse with it; lean: OBS' \
-        CERB_LEAN_BIN_OVERRIDE="$ST/lean-error" "$SELF" --rows "$SEL"
+        CERB_LEAN_BIN_OVERRIDE="$ST/lean-error" "$SELF" --rows "$crash_row"
     expect "P8b Error vs Error with a different failure class" red 'minimal/073-exit\.libc: DIFF — both Error, failure class differs' \
-        CERB_LEAN_BIN_OVERRIDE="$ST/lean-errclass" "$SELF" --rows "$SEL"
+        CERB_LEAN_BIN_OVERRIDE="$ST/lean-errclass" "$SELF" --rows "$error_row"
     expect "P8c a Lean-side change on a BOTH_FAIL row (class kept)" red 'minimal/073-exit\.libc: lean-side hash [0-9a-f]{12} != baseline' \
-        CERB_LEAN_BIN_OVERRIDE="$ST/lean-symnum" "$SELF" --rows "$SEL"
+        CERB_LEAN_BIN_OVERRIDE="$ST/lean-symnum" "$SELF" --rows "$error_row"
     expect "P9 invariant on a pinned oracle-crash row" red 'litmus/provenance_basic_using_uintptr_t_global_yx: INVALID — lean: INVARIANT: plant\.pnvi' \
-        CERB_LEAN_BIN_OVERRIDE="$ST/lean-invariant" "$SELF" --rows "$SEL"
-    expect "PO the oracle ignores the switch" red "oracle-side hash .* != baseline" \
-        CERB_ORACLE_BIN_OVERRIDE="$ST/oracle-strip" "$SELF" --rows "$SEL"
+        CERB_LEAN_BIN_OVERRIDE="$ST/lean-invariant" "$SELF" --rows "$crash_row"
+    expect "PO the oracle ignores the switch" red 'litmus/cheri_03_ii: oracle-side hash [0-9a-f]{12} != baseline' \
+        CERB_ORACLE_BIN_OVERRIDE="$ST/oracle-strip" "$SELF" --rows "$bounds_row"
     expect "missing Lean engine" red 'FAIL — (engines not built|Lean driver missing)' \
         CERB_LEAN_BIN_OVERRIDE="$ST/nonexistent" "$SELF" --rows "$SEL"
     expect "empty selection" red 'empty selection|matches no' "$SELF" --rows '^no-such-row$'

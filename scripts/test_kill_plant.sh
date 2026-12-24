@@ -7,7 +7,7 @@
 # the kernel SIGKILLs it (exit 137 + capped's OOM-KILLED witness banner, the
 # cgroup's memory.events oom_kill counter). Each harness
 # that carries the cap must then read its own KILL class — never MATCH,
-# never a skip. Assertions are on the harnesses' own output.
+# never a skip. Check the lane output and the underlying captures.
 #   test_ci_sweep.sh      -> row LEAN_KILL
 #   test_libc_exec.sh     -> status KILL, nonzero exit
 #   test_immaculate.sh    -> KILL statuses, nonzero exit
@@ -25,8 +25,9 @@
 # Also plants capped itself (audit m1/m2): an UNREADABLE witness must not be
 # reported as "not a cap breach", and a grandchild's OOM kill is bannered
 # even when the direct child exits with another status.
-# Usage: ./scripts/test_kill_plant.sh   (needs the OCaml environment: opam exec --switch=. --; ~5 min)
-set -uo pipefail
+# Usage: ./scripts/test_kill_plant.sh   (needs the OCaml environment: opam exec --switch=. --)
+set -euo pipefail
+die() { echo "PLANT FAIL: $*" >&2; exit 1; }
 source "$(dirname "${BASH_SOURCE[0]}")/common.sh"
 command -v python3 >/dev/null || { echo "Error: python3 needed for the allocating stub" >&2; exit 1; }
 
@@ -43,81 +44,114 @@ kill -KILL $$
 EOS
 chmod +x "$WORK/stub_alloc" "$WORK/stub_sigkill"
 
-fail=0
 check() {   # <label> <expected-regex> <logfile>
-    if grep -qE "$2" "$3"; then echo "PLANT OK   [$1]: $(grep -m1 -E "$2" "$3" | cut -c1-200)"
-    else echo "PLANT FAIL [$1]: expected /$2/; got:" >&2; grep -E 'KILL|137|MATCH|FAIL|Error' "$3" | head -8 >&2; fail=1; fi
+    local line
+    if ! line=$(grep -m1 -E "$2" "$3"); then
+        tail -12 "$3" >&2
+        die "$1: expected /$2/"
+    fi
+    echo "PLANT OK   [$1]: ${line:0:200}"
 }
-expect_nonzero() { [[ "$2" -ne 0 ]] || { echo "PLANT FAIL [$1]: lane exited 0 on a killed Lean run (must be fatal)" >&2; fail=1; }; }
 
-# first: the cap really kills the stub (no harness in between)
-"${CAPPED_TEST[@]}" "$WORK/stub_alloc" > "$WORK/direct.out" 2> "$WORK/direct.err"; rc=$?
-[[ $rc -eq 137 ]] && grep -q "capped: OOM-KILLED" "$WORK/direct.err" \
-    && echo "PLANT OK   [cap kills a 5 GiB allocator]: exit $rc, $(grep -o 'capped: OOM-KILLED[^;]*; memory.events oom_kill=[0-9]*' "$WORK/direct.err")" \
-    || { echo "PLANT FAIL [cap kills a 5 GiB allocator]: exit $rc; stderr: $(tail -2 "$WORK/direct.err")" >&2; fail=1; }
+# Each failure must come from the named input, with the expected process
+# status and cgroup evidence. Isolate captures so an earlier run cannot
+# supply another probe's witness.
+probe() {   # <label> <expected lane status> <stub> <command...>
+    local label="$1" want="$2" stub="$3" rc=0
+    shift 3
+    CERB_OBSERVATION_DIR="$OBSERVATION_RUN_DIR/$label" CERB_LEAN_BIN_OVERRIDE="$WORK/$stub" \
+        "$@" > "$WORK/$label.log" 2>&1 || rc=$?
+    if [[ $rc != "$want" ]]; then
+        tail -15 "$WORK/$label.log" >&2
+        die "$label: expected exit $want, got $rc"
+    fi
+}
 
-# capped's two honesty paths (audit m1/m2):
-# (a) witness UNAVAILABLE — a scratch copy of capped whose memory.events
-#     path is bogus must NOT assert "not a cap breach" on a SIGKILL
-sed 's|"$CAPPED_CG/memory.events"|"$CAPPED_CG/memory.events.DOES_NOT_EXIST"|' "$CAPPED_BIN" > "$WORK/capped_nowitness"
+check_death() {   # <oom|no_oom> <status file> <stderr file>
+    [[ $# == 3 && -f "$2" && -f "$3" ]] || die "missing or ambiguous capture: $*"
+    [[ $(cat "$2") == 137 ]] || die "expected exit 137 in $2"
+    if [[ "$1" == oom ]]; then
+        grep -qE '^capped: OOM-KILLED \(exit 137 .*memory\.events oom_kill=[1-9][0-9]*;' "$3" ||
+            die "missing positive cap witness in $3"
+    else
+        grep -qE '^capped: KILLED \(exit 137 .*memory\.events oom_kill=0;' "$3" ||
+            die "missing zero cap counter in $3"
+        if is_cap_kill 137 "$3"; then die "unexpected cap witness in $3"; fi
+    fi
+}
+
+# Exactly one comparison must have been attempted. The regular A5 and B5
+# invocations exercise the full corpora with the real engines.
+check_fixture() {   # <label> <expected result> <baseline.new>
+    [[ $# == 3 && -f "$3" ]] || die "missing or ambiguous fixture results: $*"
+    check "$1 fixture" '^KILL FIXTURE: testing one named input only$' "$WORK/$1.log"
+    printf '%s\n' "$2" | diff -u - "$3" || die "$1: unexpected fixture results"
+}
+
+# Direct breach, unreadable counter and descendant breach exercise
+# different branches of capped. The child status alone is insufficient.
+rc=0
+"${CAPPED_TEST[@]}" "$WORK/stub_alloc" > "$WORK/direct.out" 2> "$WORK/direct.err" || rc=$?
+[[ $rc == 137 ]] || die "direct allocator exited $rc"
+check "direct breach" '^capped: OOM-KILLED \(exit 137 .*memory\.events oom_kill=[1-9][0-9]*;' "$WORK/direct.err"
+
+sed 's|/memory\.events"|/memory.events.DOES_NOT_EXIST"|' "$CAPPED_BIN" > "$WORK/capped_nowitness"
 chmod +x "$WORK/capped_nowitness"
-grep -q 'memory.events.DOES_NOT_EXIST' "$WORK/capped_nowitness" || { echo "PLANT FAIL [capped witness-unavailable]: scratch copy did not take the bogus path" >&2; fail=1; }
-CERB_MEM_MAX=1G "$WORK/capped_nowitness" sh -c 'kill -KILL $$' > /dev/null 2> "$WORK/nowit.err"; rc=$?
-[[ $rc -eq 137 ]] && grep -q "capped: KILLED, OOM witness UNAVAILABLE" "$WORK/nowit.err" \
-    && echo "PLANT OK   [capped witness unavailable -> honest banner]: $(grep -o 'capped: KILLED, OOM witness UNAVAILABLE[^;]*' "$WORK/nowit.err")" \
-    || { echo "PLANT FAIL [capped witness unavailable]: exit $rc; stderr: $(grep capped: "$WORK/nowit.err")" >&2; fail=1; }
-# (b) grandchild OOM — the direct child exits 1 after its own child was
-#     OOM-killed: the cgroup still records the event and capped says so
-CERB_MEM_MAX=1G "$CAPPED_BIN" sh -c 'python3 -c "b = bytearray(2 * 1024 ** 3)"; exit 1' > /dev/null 2> "$WORK/grand.err"; rc=$?
-[[ $rc -eq 1 ]] && is_cap_kill "$rc" "$WORK/grand.err" && grep -q 'command exit 1' "$WORK/grand.err" \
-    && echo "PLANT OK   [capped grandchild OOM -> bannered despite rc=1]: $(grep -o 'capped: OOM-KILLED[^—]*' "$WORK/grand.err" | cut -c1-120)" \
-    || { echo "PLANT FAIL [capped grandchild OOM]: exit $rc; stderr: $(grep capped: "$WORK/grand.err")" >&2; fail=1; }
+grep -qF 'memory.events.DOES_NOT_EXIST' "$WORK/capped_nowitness" || die "could not change the counter path"
+rc=0
+CERB_MEM_MAX=1G "$WORK/capped_nowitness" sh -c 'kill -KILL $$' > /dev/null 2> "$WORK/nowit.err" || rc=$?
+[[ $rc == 137 ]] || die "unreadable-counter probe exited $rc"
+check "counter unavailable" '^capped: KILLED, OOM witness UNAVAILABLE \(exit 137 ' "$WORK/nowit.err"
+
+rc=0
+CERB_MEM_MAX=1G "$CAPPED_BIN" sh -c 'python3 -c "b = bytearray(2 * 1024 ** 3)"; exit 1' > /dev/null 2> "$WORK/grand.err" || rc=$?
+[[ $rc == 1 ]] || die "descendant probe exited $rc"
+is_cap_kill "$rc" "$WORK/grand.err" || die "missing descendant cap classification"
+check "descendant breach" '^capped: OOM-KILLED \(memory\.events oom_kill=[1-9][0-9]*, .*command exit 1 ' "$WORK/grand.err"
 
 export SKIP_BUILD=1
-# --- test_ci_sweep.sh -> LEAN_KILL --------------------------------------
-CERB_LEAN_BIN_OVERRIDE="$WORK/stub_alloc" "$SCRIPT_DIR/test_ci_sweep.sh" --suite ci --max 1 --out "$WORK/sweep" > "$WORK/sweep.log" 2>&1
-cat "$WORK/sweep/ci.tsv" >> "$WORK/sweep.log" 2>/dev/null
-check "ci_sweep -> LEAN_KILL" $'^ci\ttests/ci/0001-emptymain.c\tLEAN_KILL\texit 137, capped OOM-KILLED' "$WORK/sweep.log"
-# negative: SIGKILL stub -> LEAN_CRASH, not LEAN_KILL
-CERB_LEAN_BIN_OVERRIDE="$WORK/stub_sigkill" "$SCRIPT_DIR/test_ci_sweep.sh" --suite ci --max 1 --out "$WORK/sweep2" > "$WORK/sweep2.log" 2>&1
-cat "$WORK/sweep2/ci.tsv" >> "$WORK/sweep2.log" 2>/dev/null
-check "ci_sweep SIGKILL stub -> LEAN_CRASH (not the cap class)" $'^ci\ttests/ci/0001-emptymain.c\tLEAN_CRASH\texit 137' "$WORK/sweep2.log"
+raw="$OBSERVATION_RUN_DIR"
 
-# --- test_libc_exec.sh -> KILL ------------------------------------------
-CERB_LEAN_BIN_OVERRIDE="$WORK/stub_alloc" "$SCRIPT_DIR/test_libc_exec.sh" > "$WORK/libc.log" 2>&1; rc=$?
-expect_nonzero "libc_exec" $rc
-check "libc_exec -> KILL row" '^  KILL  [0-9a-z_-]+: oracle exit 0, lean exit 137 — lean: OOM-KILLED \(exit 137; cgroup memory cap' "$WORK/libc.log"
-check "libc_exec no MATCH" '^SUMMARY: match=0 ' "$WORK/libc.log"
-# negative: SIGKILL stub -> DIFF rows, no KILL
-CERB_LEAN_BIN_OVERRIDE="$WORK/stub_sigkill" "$SCRIPT_DIR/test_libc_exec.sh" > "$WORK/libc2.log" 2>&1; rc=$?
-expect_nonzero "libc_exec/sigkill" $rc
-if grep -qE '^  KILL ' "$WORK/libc2.log"; then echo "PLANT FAIL [libc_exec SIGKILL stub]: bare exit 137 read as the cap class" >&2; fail=1; else check "libc_exec SIGKILL stub -> DIFF (not KILL)" '^SUMMARY: match=0 loc_only=[0-9]+ diff=' "$WORK/libc2.log"; fi
+# The CI sweep reports outcomes in its TSV and returns success for both.
+probe sweep 0 stub_alloc "$SCRIPT_DIR/test_ci_sweep.sh" --suite ci --max 1 --out "$WORK/sweep"
+check "ci_sweep -> LEAN_KILL" $'^ci\ttests/ci/0001-emptymain[.]c\tLEAN_KILL\texit 137, capped OOM-KILLED' "$WORK/sweep/ci.tsv"
+check_death oom "$raw/sweep"/*/ci.1.lean.{status,stderr}
+probe sweep2 0 stub_sigkill "$SCRIPT_DIR/test_ci_sweep.sh" --suite ci --max 1 --out "$WORK/sweep2"
+check "ci_sweep SIGKILL stub -> LEAN_CRASH" $'^ci\ttests/ci/0001-emptymain[.]c\tLEAN_CRASH\texit 137:' "$WORK/sweep2/ci.tsv"
+check_death no_oom "$raw/sweep2"/*/ci.1.lean.{status,stderr}
 
-# --- test_immaculate.sh -> KILL -----------------------------------------
-CERB_LEAN_BIN_OVERRIDE="$WORK/stub_alloc" "$SCRIPT_DIR/test_immaculate.sh" > "$WORK/imm.log" 2>&1; rc=$?
-expect_nonzero "immaculate" $rc
-# a REAL C row must carry L[KILL] (illtyped-store is KILL by design and
-# must not be the only KILL — that was a vacuous pass once)
-check "immaculate -> KILL status on a C row" '^  KILL +g1-ge-funptr .*L\[KILL\]' "$WORK/imm.log"
-if grep -qE '^  MATCH ' "$WORK/imm.log"; then echo "PLANT FAIL [immaculate]: a killed Lean run read as MATCH" >&2; fail=1; else echo "PLANT OK   [immaculate no MATCH]"; fi
+probe libc 1 stub_alloc "$SCRIPT_DIR/test_libc_exec.sh" --kill-fixture
+check_fixture libc "002-puts KILL" "$raw/libc"/*/libc-exec.*/baseline.new
+check "libc_exec -> KILL" '^  KILL  002-puts: oracle exit 0, lean exit 137 — lean: OOM-KILLED' "$WORK/libc.log"
+check_death oom "$raw/libc"/*/libc-exec.*/002-puts.lean.{status,err}
+probe libc2 1 stub_sigkill "$SCRIPT_DIR/test_libc_exec.sh" --kill-fixture
+check_fixture libc2 "002-puts DIFF" "$raw/libc2"/*/libc-exec.*/baseline.new
+check "libc_exec SIGKILL -> DIFF" '^  DIFF  002-puts:$' "$WORK/libc2.log"
+check_death no_oom "$raw/libc2"/*/libc-exec.*/002-puts.lean.{status,err}
 
-# --- test_libxml2_uri.sh -> lane FAIL with the 137 label ----------------
-CERB_LEAN_BIN_OVERRIDE="$WORK/stub_alloc" "$SCRIPT_DIR/test_libxml2_uri.sh" > "$WORK/uri.log" 2>&1; rc=$?
-expect_nonzero "libxml2_uri" $rc
+# Keep the real C case. The in-Lean illtyped-store probe always says KILL.
+probe imm 1 stub_alloc "$SCRIPT_DIR/test_immaculate.sh" --kill-fixture
+check_fixture imm "g1-ge-funptr KILL | L=KILL" "$raw/imm"/*/immaculate.*/baseline.new
+check "immaculate -> KILL" '^  KILL +g1-ge-funptr +O\[ERR:.*\] L\[KILL\]$' "$WORK/imm.log"
+check_death oom "$raw/imm"/*/immaculate.*/g1-ge-funptr.{l.status,lerr}
+
+probe uri 1 stub_alloc "$SCRIPT_DIR/test_libxml2_uri.sh"
 check "libxml2_uri -> killed label" 'LEAN_NOLIBC killed by SIGKILL \(exit 137 — the per-test cgroup memory cap' "$WORK/uri.log"
-
-# --- test_libxml2.sh (one slice) -> FAIL: Lean KILLED -------------------
-CERB_LEAN_BIN_OVERRIDE="$WORK/stub_alloc" "$SCRIPT_DIR/test_libxml2.sh" chvalid_battery_00 > "$WORK/xml.log" 2>&1; rc=$?
-expect_nonzero "libxml2" $rc
+check_death oom "$raw/uri"/*/libxml2-uri.*/lean.{out.status,err}
+probe xml 1 stub_alloc "$SCRIPT_DIR/test_libxml2.sh" chvalid_battery_00
 check "libxml2 -> Lean OOM-KILLED" '^\[chvalid_battery_00\] FAIL: Lean OOM-KILLED \(exit 137; cgroup memory cap' "$WORK/xml.log"
+check_death oom "$raw/xml"/*/libxml2-test.*/chvalid_battery_00.lean.{out.status,err}
 
 # --- test_gcc_oracle.sh: a native program's OWN exit(137) still compares -
 # (the ledger has four such csmith rows; `--max 1` on a one-file dir with a
 # program that exits 137 — the Lean side is the real driver here)
-mkdir -p "$WORK/gcc137"; printf 'int main(void) { return 137; }\n' > "$WORK/gcc137/exit137.c"
-"$SCRIPT_DIR/test_gcc_oracle.sh" "$WORK/gcc137" > "$WORK/gcc.log" 2>&1
+mkdir -p "$WORK/gcc137" || die "gcc137 directory"
+printf 'int main(void) { return 137; }\n' > "$WORK/gcc137/exit137.c" || die "gcc137 source"
+CERB_OBSERVATION_DIR="$raw" "$SCRIPT_DIR/test_gcc_oracle.sh" "$WORK/gcc137" > "$WORK/gcc.log" 2>&1 || die "gcc exit(137) lane failed"
 check "gcc_oracle exit(137) native -> compared (AGREE gcc=137 lean={137}), not SKIP_GCC_KILL" 'AGREE +\S*exit137\.c: gcc=137 lean=\{137\}' "$WORK/gcc.log"
-if grep -q SKIP_GCC_KILL "$WORK/gcc.log"; then echo "PLANT FAIL [gcc_oracle]: exit(137) read as a cap kill" >&2; fail=1; fi
+if grep -q SKIP_GCC_KILL "$WORK/gcc.log"; then die "gcc_oracle: exit(137) read as a cap kill"; fi
+for run in run1 run2; do
+    check_death no_oom "$raw"/test_gcc_oracle.*/1.gcc.1."$run".{status,stderr}
+done
 
-if [[ $fail -ne 0 ]]; then echo "test_kill_plant: FAILED"; exit 1; fi
-echo "test_kill_plant: all plants read as expected (cap breach -> OOM-KILLED witness; ci_sweep LEAN_KILL, libc_exec KILL, immaculate KILL, uri/libxml2 FAIL-killed; SIGKILL stub NOT the cap class; native exit(137) still compared; no MATCH anywhere)"
+echo "test_kill_plant: all exit statuses, cap witnesses and classifications matched"

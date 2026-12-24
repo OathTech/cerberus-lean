@@ -341,6 +341,9 @@
 # declarations in genTypesAux.lem leave genTypesAux.ml byte-identical.
 # core_linking.lem and core_linking.ml expose the empty ready set before
 # calling the original ordering loop. The file inventories are unchanged.
+# 2026-12-24. The new common.sh guard allows one named B8.2 fixture
+# with a Lean stub and the real oracle. It rejects baseline recording
+# and combinations with other flags. B9 keeps its two-override guard.
 [meta]
 merge-base=c3ff8c53f05982745f9b3a10b3d05442e214bcb5
 lem-pin=8ef02fafaaf542502133eafd9129ec00ca01df48
@@ -560,7 +563,7 @@ util/cerb_location.ml
 100644 cf6fbe0be7dae96f6ce2c8cf7d7013b89d350da563e5179be8a2bb298d7ee24a runtime/libcore/impls/i686-apple-darwin10-gcc-4.2.1.impl
 100644 8ebc9ccadea572e29bab5bd8fec558c6cd413c5b5cfd5fcbbc49b526ab0a315a runtime/libcore/std.core
 100644 5910f73d116519cc38ba8ef5f32db92a9a060542993ae0cc314a30bde8ec7a00 runtime/libcore/std_inner_arg_temps.core
-100755 fe8a4fa01a5c844754b1a5e92b44178e14b7f7e05c63636bf99c3e2bf29936ec scripts/common.sh
+100755 8b8c15f30dbe9a6ce433bad282d8e4905c73be5fba681cfd219f8bd863267a59 scripts/common.sh
 100755 c5a9b4bbe4036bd4199b7a5bf18b6a7c08b2cdd02b0a607540c3049834e6900f tools/check_driver_fresh.sh
 100755 feba7abeb1c5664a6b2cfddb7b8133247b9a4aec0f8c51399466e5d0025b417e tools/check_handwritten_sync.sh
 100755 b15d679a45636ab96fcfbb58d44aa59b6e3813a52f46ba98c252ac44219da9d6 tools/check_lem_sync.sh

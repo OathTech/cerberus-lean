@@ -73,6 +73,23 @@ observation_fixture_requested() {
     return 1
 }
 
+# B8.2 needs the real oracle and a dying Lean process. A fixture can
+# never supply a full comparison or be used to record a baseline.
+kill_fixture_requested() {
+    local option stub="${CERB_LEAN_BIN_OVERRIDE:-}"
+    for option in "$@"; do
+        [[ "$option" == --kill-fixture ]] || continue
+        if [[ $# != 1 || "${SKIP_BUILD:-}" != 1 || ! -f "$stub" || ! -x "$stub" ||
+              -n "${CERB_ORACLE_BIN_OVERRIDE:-}" ]]; then
+            echo "ERROR: --kill-fixture requires a Lean stub, the real oracle, SKIP_BUILD=1 and no other options" >&2
+            exit 2
+        fi
+        echo "KILL FIXTURE: testing one named input only" >&2 || exit 2
+        return 0
+    done
+    return 1
+}
+
 # Binary paths
 CERBERUS_BIN="$PROJECT_ROOT/_build/default/backend/driver/main.exe"
 CERBERUS_LEAN_BIN="$PROJECT_ROOT/lean_frontend/.lake/build/bin/cerberus-lean"

@@ -4,13 +4,22 @@
 #
 # Usage: ./scripts/test_unit.sh [test-name | --core-quote-libc]
 #   With no args, runs all tests.
-#   With a name, runs just that test (e.g. fresh-int-test).
+#   With a name, runs that executable and the shared checks below.
 #   --core-quote-libc runs the separate Tier B quotation cases in both conventions.
 
 # Resolved before any cd (used by the exec-purity gate at the end).
 PURITY_SH="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/check_exec_purity.sh"
 source "$(dirname "${BASH_SOURCE[0]}")/common.sh"
 set -euo pipefail
+
+# Whole seconds are enough to locate expensive steps in the lane log.
+# Preserve the wrapped command's status, including in the Lake pipeline.
+timed() {
+    local start=$SECONDS rc=0
+    "$@" || rc=$?
+    printf 'test_unit: seconds=%d exit=%d %s\n' "$((SECONDS - start))" "$rc" "$*" || return 1
+    return "$rc"
+}
 
 # List of unit test executables (must match [[lean_exe]] names in lakefile.toml)
 UNIT_TESTS=(
@@ -81,7 +90,7 @@ UNIT_TESTS=(
 # unlisted lean_frontend/*.lean fails the suite. The same tool gates
 # check_driver_fresh --record-lean/--check and common.sh build_lean.
 # ---------------------------------------------------------------------------
-if ! "$PROJECT_ROOT/tools/check_handwritten_sync.sh"; then
+if ! timed "$PROJECT_ROOT/tools/check_handwritten_sync.sh"; then
     echo "${RED}test_unit: sync gate FAILED — hand-written/generated drift; the built binary does not correspond to the sources${NC}"
     exit 1
 fi
@@ -108,7 +117,7 @@ total_fail=0
 for test in "${TESTS[@]}"; do
     echo
     echo "=== $test ==="
-    "$SCRIPT_DIR/capped" lake build "$test" 2>&1 | tail -3
+    timed "$SCRIPT_DIR/capped" lake build "$test" 2>&1 | tail -4
     bin="./.lake/build/bin/$test"
     test_args=()
     # The C-TF1 test receives its fuel explicitly: 2 is liftND + liftAction's
@@ -127,7 +136,7 @@ for test in "${TESTS[@]}"; do
         test_args=(--fuel 1000000)
         if [[ "$core_quote_libc" == 1 ]]; then test_args+=(--libc); fi
     fi
-    if "$bin" "${test_args[@]}"; then
+    if timed "$bin" "${test_args[@]}"; then
         echo "${GREEN}✓ $test PASSED${NC}"
         total_pass=$((total_pass + 1))
     else
@@ -135,7 +144,7 @@ for test in "${TESTS[@]}"; do
         total_fail=$((total_fail + 1))
     fi
     if [[ "$core_quote_libc" == 1 ]]; then
-        if "$bin" "${test_args[@]}" --switches=inner_arg_temps; then
+        if timed "$bin" "${test_args[@]}" --switches=inner_arg_temps; then
             echo "${GREEN}✓ $test (inner_arg_temps) PASSED${NC}"
             total_pass=$((total_pass + 1))
         else
@@ -165,18 +174,18 @@ fi
 # --selftest (17 plants on scratch copies, incl. the lem-repin-4e70bb5
 # pre-merge audit's Q22 split application and Q13/Q14/Q19 unmodelled-lexeme
 # refusals; 2026-10-04) runs first so a vacuous gate cannot read CLEAN.
-if ! "$PURITY_SH" --selftest; then
+if ! timed "$PURITY_SH" --selftest; then
     echo "test_unit: exec-purity gate SELFTEST FAILED"
     exit 1
 fi
-if ! "$PURITY_SH"; then
+if ! timed "$PURITY_SH"; then
     echo "test_unit: exec-purity gate FAILED"
     exit 1
 fi
 
 # Axiom-cone gate (arc 2 S5a): fails closed like the purity gate.
 AXIOM_SH="$(dirname "$PURITY_SH")/check_theorem_axioms.sh"
-if ! "$AXIOM_SH"; then
+if ! timed "$AXIOM_SH"; then
     echo "test_unit: axiom-cone gate FAILED"
     exit 1
 fi
@@ -187,7 +196,7 @@ fi
 # (the axiom gate probes sorryAx in CONES only; this sees the text).
 # Fail-closed: empty scan set = FAIL.
 SORRY_SH="$(dirname "$PURITY_SH")/check_sorry_token.sh"
-if ! "$SORRY_SH"; then
+if ! timed "$SORRY_SH"; then
     echo "test_unit: sorry-token gate FAILED"
     exit 1
 fi
@@ -196,37 +205,37 @@ fi
 # classify_fuel_outcome every classifying lane uses, against fixture
 # captures incl. the three mandated negatives. Fail-closed.
 FUELCLS_SH="$(dirname "$PURITY_SH")/test_fuel_classifier.sh"
-if ! "$FUELCLS_SH"; then
+if ! timed "$FUELCLS_SH"; then
     echo "test_unit: FUEL classifier selftest FAILED"
     exit 1
 fi
 
 # Byte protocol and real subprocess capture plants (validation foundations).
-if ! "$(dirname "$PURITY_SH")/test_gcc_capture.sh"; then
+if ! timed "$(dirname "$PURITY_SH")/test_gcc_capture.sh"; then
     echo "test_unit: native stream capture probes FAILED"
     exit 1
 fi
-if ! python3 "$(dirname "$PURITY_SH")/test_observations.py"; then
+if ! timed python3 "$(dirname "$PURITY_SH")/test_observations.py"; then
     echo "test_unit: observation codec/capture plants FAILED"
     exit 1
 fi
-if ! python3 "$PROJECT_ROOT/scripts/test_stops.py" --lean-bin "$PROJECT_ROOT/lean_frontend/.lake/build/bin/stop-test"; then
+if ! timed python3 "$PROJECT_ROOT/scripts/test_stops.py" --lean-bin "$PROJECT_ROOT/lean_frontend/.lake/build/bin/stop-test"; then
     echo "test_unit: outcome protocol codec/adapter tests FAILED"
     exit 1
 fi
-if ! python3 "$(dirname "$PURITY_SH")/test_capture_prerequisites.py"; then
+if ! timed python3 "$(dirname "$PURITY_SH")/test_capture_prerequisites.py"; then
     echo "test_unit: bridge capture / generator build-status plants FAILED"
     exit 1
 fi
-if ! python3 "$(dirname "$PURITY_SH")/test_release.py"; then
+if ! timed python3 "$(dirname "$PURITY_SH")/test_release.py"; then
     echo "test_unit: release runner plants FAILED"
     exit 1
 fi
-if ! python3 "$(dirname "$PURITY_SH")/test_failure_census.py"; then
+if ! timed python3 "$(dirname "$PURITY_SH")/test_failure_census.py"; then
     echo "test_unit: failure census instrument tests FAILED"
     exit 1
 fi
-if ! python3 "$(dirname "$PURITY_SH")/test_upstream_oracle_instrument.py"; then
+if ! timed python3 "$(dirname "$PURITY_SH")/test_upstream_oracle_instrument.py"; then
     echo "ERROR: independent oracle instrument plants failed" >&2
     exit 1
 fi
@@ -240,7 +249,7 @@ fi
 # multi-outcome order, embedded text is payload, Undefined unchanged.
 # Fail-closed.
 EXEC_SH="$(dirname "$PURITY_SH")/test_exec.sh"
-if ! "$EXEC_SH" --selftest; then
+if ! timed "$EXEC_SH" --selftest; then
     echo "test_unit: test_exec verdict-extractor SELFTEST FAILED"
     exit 1
 fi
@@ -255,11 +264,11 @@ fi
 # plant battery (--selftest: F1-F6, A1-A3, W1, W3, W2 planted red, unplanted green) runs first so a silently
 # vacuous gate cannot pass. Fail-closed.
 NOFUEL_SH="$(dirname "$PURITY_SH")/check_no_fuel_numerals.sh"
-if ! "$NOFUEL_SH" --selftest; then
+if ! timed "$NOFUEL_SH" --selftest; then
     echo "test_unit: no-fuel-numerals gate SELFTEST FAILED"
     exit 1
 fi
-if ! "$NOFUEL_SH"; then
+if ! timed "$NOFUEL_SH"; then
     echo "test_unit: no-fuel-numerals gate FAILED"
     exit 1
 fi
@@ -273,11 +282,11 @@ fi
 # pre-merge audit's G2/G3/G6 wrapper shapes the strict pattern does not read,
 # caught by the tolerant `LemFuel.fuel` cross-check; 2026-10-04) runs first.
 GENPIN_PY="$(dirname "$PURITY_SH")/gen_fuel_parametricity.py"
-if ! python3 "$GENPIN_PY" --selftest; then
+if ! timed python3 "$GENPIN_PY" --selftest; then
     echo "test_unit: fuel-parametricity pin-set SELFTEST FAILED"
     exit 1
 fi
-if ! python3 "$GENPIN_PY" --check; then
+if ! timed python3 "$GENPIN_PY" --check; then
     echo "test_unit: fuel-parametricity pin-set check FAILED"
     exit 1
 fi
@@ -287,11 +296,11 @@ fi
 # carriers included — is a Lake root, both directions; plant-tested by its
 # --selftest. Fail-closed.
 ROOTS_SH="$(dirname "$PURITY_SH")/check_lakefile_roots.sh"
-if ! "$ROOTS_SH" --selftest; then
+if ! timed "$ROOTS_SH" --selftest; then
     echo "test_unit: lakefile-roots gate SELFTEST FAILED"
     exit 1
 fi
-if ! "$ROOTS_SH"; then
+if ! timed "$ROOTS_SH"; then
     echo "test_unit: lakefile-roots gate FAILED"
     exit 1
 fi
@@ -311,11 +320,11 @@ fi
 # and the F-1 stale-carrier plant P24, 2026-09-20).
 # Fail-closed.
 FUELFORMS_SH="$(dirname "$PURITY_SH")/check_fuel_forms.sh"
-if ! "$FUELFORMS_SH" --selftest; then
+if ! timed "$FUELFORMS_SH" --selftest; then
     echo "test_unit: fuel-forms gate SELFTEST FAILED"
     exit 1
 fi
-if ! "$FUELFORMS_SH"; then
+if ! timed "$FUELFORMS_SH"; then
     echo "test_unit: fuel-forms gate FAILED"
     exit 1
 fi
@@ -328,32 +337,30 @@ fi
 # reach class (UNREACHABLE-BY-INVARIANT / REACHABLE / UNKNOWN), both directions;
 # a NEW site, a stale row, a moved position class, a DISCARDABLE generated
 # let-binding (the F1 shape) or an unsealed class edit is RED with the rows named.
-# Rebuilds the one-module reach instrument (tests/failure-probes/FailureReach.lean,
-# ~6 s, ~1.8 GB under capped) — unit-scale, measured 2026-09-08 — so it rides
-# here as well as in LADDER Tier B; --selftest plants first (a new site, a dead
-# let, an unsealed class edit, a phantom row, an edited tally). Fail-closed.
+# A1 owns both the fault cases and the live register check. Each builds
+# tests/failure-probes/FailureReach.lean in a fresh scratch package.
 REACH_SH="$(dirname "$PURITY_SH")/check_failure_reach.sh"
-if ! "$REACH_SH" --selftest; then
+if ! timed "$REACH_SH" --selftest; then
     echo "test_unit: failure-reach register gate SELFTEST FAILED"
     exit 1
 fi
-if ! "$REACH_SH"; then
+if ! timed "$REACH_SH"; then
     echo "test_unit: failure-reach register gate FAILED"
     exit 1
 fi
 
 # Totality gate (arc 3): the exec slice is partial-free (empty allowlist).
 # ENFORCING and fail-closed like the gates above.
-if ! bash "$(dirname "$PURITY_SH")/test_version.sh"; then
+if ! timed bash "$(dirname "$PURITY_SH")/test_version.sh"; then
     echo "test_unit: version identity tests FAILED"
     exit 1
 fi
 TOTALITY_SH="$(dirname "$PURITY_SH")/check_exec_totality.sh"
-if ! python3 "$(dirname "$PURITY_SH")/test_exec_totality.py"; then
+if ! timed python3 "$(dirname "$PURITY_SH")/test_exec_totality.py"; then
     echo "test_unit: exec-totality admission tests FAILED"
     exit 1
 fi
-if ! ENFORCE=1 "$TOTALITY_SH"; then
+if ! timed env ENFORCE=1 "$TOTALITY_SH"; then
     echo "test_unit: exec-totality gate FAILED"
     exit 1
 fi
@@ -369,7 +376,7 @@ fi
 # below, it never skips. Record:
 # lean_frontend/docs/2026-08-22_arc13-hotfix-libc-floor.md.
 LEMSYNC_SH="$PROJECT_ROOT/tools/check_lem_sync.sh"
-if ! bash "$LEMSYNC_SH" --check; then
+if ! timed bash "$LEMSYNC_SH" --check; then
     echo "test_unit: lem-sync gate FAILED"
     exit 1
 fi
@@ -377,7 +384,7 @@ fi
 # staleness class for lean_frontend/generated — the semantics-first
 # split's finding 6 (a stale primed tree masked a real debug-lane
 # movement). Recorded by `make lean-prelude-src`; fail-closed here.
-if ! bash "$LEMSYNC_SH" --check-lean; then
+if ! timed bash "$LEMSYNC_SH" --check-lean; then
     echo "test_unit: Lean lem-sync gate FAILED"
     exit 1
 fi
@@ -397,11 +404,11 @@ fi
 # environment. Plant-tested by its --selftest (locale/order/name-drift/
 # duplicate/missing-ref/missing-tree/opt-in/lem-pin plants) first.
 DRIFT_SH="$(dirname "$PURITY_SH")/check_fork_drift.sh"
-if ! env -u CERB_FORK_DRIFT_DEV_SKIP "$DRIFT_SH" --selftest; then
+if ! timed env -u CERB_FORK_DRIFT_DEV_SKIP "$DRIFT_SH" --selftest; then
     echo "test_unit: fork-drift gate SELFTEST FAILED"
     exit 1
 fi
-if ! env -u CERB_FORK_DRIFT_DEV_SKIP "$DRIFT_SH"; then
+if ! timed env -u CERB_FORK_DRIFT_DEV_SKIP "$DRIFT_SH"; then
     echo "test_unit: fork-drift gate FAILED"
     exit 1
 fi
@@ -413,11 +420,11 @@ fi
 # site but not the README line; a literal newcomer then failed row 1).
 # Plant-tested (--selftest), fail-closed.
 PIN_SITES_SH="$(dirname "$PURITY_SH")/check_pin_sites.sh"
-if ! "$PIN_SITES_SH" --selftest; then
+if ! timed "$PIN_SITES_SH" --selftest; then
     echo "test_unit: pin-site leg SELFTEST FAILED"
     exit 1
 fi
-if ! "$PIN_SITES_SH"; then
+if ! timed "$PIN_SITES_SH"; then
     echo "test_unit: pin-site agreement FAILED"
     exit 1
 fi
@@ -425,7 +432,7 @@ fi
 # External-corpus pin checker (2026-11-24): the instrument the CN, libxml2 and pKVM lanes call
 # on their corpus checkout. Its plants run here; the corpora themselves are checked by the
 # lanes that read them, not by row 1.
-if ! "$(dirname "$PURITY_SH")/check_external_pin.sh" --selftest; then
+if ! timed "$(dirname "$PURITY_SH")/check_external_pin.sh" --selftest; then
     echo "test_unit: external-pin checker SELFTEST FAILED"
     exit 1
 fi
@@ -434,11 +441,11 @@ fi
 # a case-insensitive file system). No bash-4 construct in the scripts the build runs, no two
 # tracked names differing only in case. Reads text; it does not show the build works on a Mac.
 PORTABLE_SH="$(dirname "$PURITY_SH")/check_portable_build.sh"
-if ! "$PORTABLE_SH" --selftest; then
+if ! timed "$PORTABLE_SH" --selftest; then
     echo "test_unit: portable-build check SELFTEST FAILED"
     exit 1
 fi
-if ! "$PORTABLE_SH"; then
+if ! timed "$PORTABLE_SH"; then
     echo "test_unit: portable-build check FAILED"
     exit 1
 fi
@@ -448,7 +455,7 @@ fi
 # differential-fixture set must match its pinned manifest exactly.
 # ENFORCING and fail-closed like the gates above.
 FREEZE_SH="$(dirname "$PURITY_SH")/check_fixture_freeze.sh"
-if ! "$FREEZE_SH"; then
+if ! timed "$FREEZE_SH"; then
     echo "test_unit: fixture-freeze gate FAILED"
     exit 1
 fi
@@ -459,7 +466,7 @@ fi
 # (string/comment holes s5/l1/l3/l4 + the C1-era plants) must refuse
 # and the positive controls must admit, forever.
 RENUM_PLANTS_SH="$(dirname "$PURITY_SH")/test_renumber_plants.sh"
-if ! "$RENUM_PLANTS_SH"; then
+if ! timed "$RENUM_PLANTS_SH"; then
     echo "test_unit: renumber-instrument plant battery FAILED"
     exit 1
 fi
@@ -470,7 +477,7 @@ fi
 # a broken driver and a refuse-everything driver both fail it (record
 # docs/2026-09-28_test-depth-actions-record.md).
 CLI_REFUSALS_SH="$(dirname "$PURITY_SH")/check_cli_refusals.sh"
-if ! "$CLI_REFUSALS_SH"; then
+if ! timed "$CLI_REFUSALS_SH"; then
     echo "test_unit: CLI refusal witnesses FAILED"
     exit 1
 fi
@@ -483,7 +490,7 @@ fi
 # exact-library. --selftest first runs the witnesses against two plant
 # drivers (one ignores the runtime, one refuses everything); both must fail.
 RUNTIME_RES_SH="$(dirname "$PURITY_SH")/check_runtime_resolution.sh"
-if ! "$RUNTIME_RES_SH" --selftest; then
+if ! timed "$RUNTIME_RES_SH" --selftest; then
     echo "test_unit: runtime-resolution witnesses FAILED"
     exit 1
 fi
@@ -496,7 +503,7 @@ fi
 # oracle. --selftest: a pre-fix (uncaught exception) stub and a
 # refuse-everything stub must both fail.
 CABS_UTF8_SH="$(dirname "$PURITY_SH")/check_cabs_json_utf8.sh"
-if ! "$CABS_UTF8_SH" --selftest; then
+if ! timed "$CABS_UTF8_SH" --selftest; then
     echo "test_unit: non-UTF-8 Cabs JSON witnesses FAILED"
     exit 1
 fi
@@ -510,7 +517,7 @@ fi
 # erasing stub (both engines), a Lean-only erasing stub and a
 # refuse-everything stub must all fail.
 ASM_REFUSAL_SH="$(dirname "$PURITY_SH")/check_asm_refusal.sh"
-if ! "$ASM_REFUSAL_SH" --selftest; then
+if ! timed "$ASM_REFUSAL_SH" --selftest; then
     echo "test_unit: inline-assembly refusal witnesses FAILED"
     exit 1
 fi
@@ -527,7 +534,7 @@ fi
 # Lean-only answering stub, a refuse-everything pair, a message-without-abort
 # stub and an altered-text stub must all fail.
 ITEM_G_SH="$(dirname "$PURITY_SH")/check_item_g_refusals.sh"
-if ! "$ITEM_G_SH" --selftest; then
+if ! timed "$ITEM_G_SH" --selftest; then
     echo "test_unit: item-G refusal witnesses FAILED"
     exit 1
 fi
@@ -547,7 +554,7 @@ fi
 # refuse-everything pair, a message-without-abort stub and an altered-text
 # stub must all fail.
 UNION_INIT_SH="$(dirname "$PURITY_SH")/check_union_init_refusals.sh"
-if ! "$UNION_INIT_SH" --selftest; then
+if ! timed "$UNION_INIT_SH" --selftest; then
     echo "test_unit: union-initializer refusal witnesses FAILED"
     exit 1
 fi
@@ -567,7 +574,7 @@ fi
 # Lean-only answering stub, a refuse-everything pair, a message-without-abort stub
 # and an altered-text stub must all fail.
 ANON_MEMBERS_SH="$(dirname "$PURITY_SH")/check_anonymous_members_refusal.sh"
-if ! "$ANON_MEMBERS_SH" --selftest; then
+if ! timed "$ANON_MEMBERS_SH" --selftest; then
     echo "test_unit: anonymous-member refusal witnesses FAILED"
     exit 1
 fi
@@ -577,7 +584,7 @@ fi
 # competing calls and initializer stores. The five plants must fail.
 # Record in lean_frontend/docs/2026-12-22_compound-assignment-refusal-record.md.
 COMPOUND_ASSIGN_SH="$(dirname "$PURITY_SH")/check_compound_assignment_refusal.sh"
-if ! "$COMPOUND_ASSIGN_SH" --selftest; then
+if ! timed "$COMPOUND_ASSIGN_SH" --selftest; then
     echo "test_unit: compound-assignment refusal witnesses FAILED"
     exit 1
 fi
@@ -602,7 +609,7 @@ fi
 # The other twelve (generated) programs run under --full, Tier B row 16 (pre-merge review F5).
 # Records lean_frontend/docs/2026-11-04_macro-type-ranks-record.md, 2026-11-14_wchar-rank-record.md.
 MACRO_RANKS_SH="$(dirname "$PURITY_SH")/check_macro_type_ranks.sh"
-if ! "$MACRO_RANKS_SH" --selftest; then
+if ! timed "$MACRO_RANKS_SH" --selftest; then
     echo "test_unit: macro-type-rank witnesses FAILED"
     exit 1
 fi
@@ -616,7 +623,7 @@ fi
 # stub, a fixed-line Lean stub, an exit-code-forcing oracle wrapper and a tampered expectation must
 # all fail, each at its derived count. Record lean_frontend/docs/2026-11-05_stdio-exit-flush-record.md.
 STDIO_EXIT_SH="$(dirname "$PURITY_SH")/check_stdio_exit.sh"
-if ! "$STDIO_EXIT_SH" --selftest; then
+if ! timed "$STDIO_EXIT_SH" --selftest; then
     echo "test_unit: program-termination witnesses FAILED"
     exit 1
 fi
@@ -633,7 +640,7 @@ fi
 # expectation must all fail, each at its derived count. Record
 # lean_frontend/docs/2026-11-07_half-mirrors-oracle-record.md.
 HALF_MIRRORS_SH="$(dirname "$PURITY_SH")/check_half_mirrors.sh"
-if ! "$HALF_MIRRORS_SH" --selftest; then
+if ! timed "$HALF_MIRRORS_SH" --selftest; then
     echo "test_unit: half-mirror witnesses FAILED"
     exit 1
 fi
@@ -651,7 +658,7 @@ fi
 # Lean stub, an exit-code-forcing oracle wrapper and a tampered expectation must all fail, each at
 # its derived count. Record lean_frontend/docs/2026-11-07_address-constants-record.md.
 ADDRESS_CONSTANTS_SH="$(dirname "$PURITY_SH")/check_address_constants.sh"
-if ! "$ADDRESS_CONSTANTS_SH" --selftest; then
+if ! timed "$ADDRESS_CONSTANTS_SH" --selftest; then
     echo "test_unit: address-constant witnesses FAILED"
     exit 1
 fi
@@ -674,12 +681,12 @@ fi
 # to touch is reported SKIPPED and a required plant that is skipped fails. Record
 # lean_frontend/docs/2026-11-20_attribute-preservation-record.md.
 ATTRIBUTE_CARRIAGE_SH="$(dirname "$PURITY_SH")/check_attribute_carriage.sh"
-if ! "$ATTRIBUTE_CARRIAGE_SH" --selftest; then
+if ! timed "$ATTRIBUTE_CARRIAGE_SH" --selftest; then
     echo "test_unit: attribute-carriage witnesses FAILED"
     exit 1
 fi
 DISCARDED_CONSTRUCTS_SH="$(dirname "$PURITY_SH")/check_discarded_constructs.sh"
-if ! "$DISCARDED_CONSTRUCTS_SH" --selftest; then
+if ! timed "$DISCARDED_CONSTRUCTS_SH" --selftest; then
     echo "test_unit: discarded-construct witnesses FAILED"
     exit 1
 fi
@@ -695,7 +702,7 @@ fi
 # on the recorded observations and one that runs both engines with the selector omitted.
 # Record lean_frontend/docs/2026-11-22_impl-profile-record.md.
 IMPL_PROFILE_SH="$(dirname "$PURITY_SH")/check_impl_profile.sh"
-if ! "$IMPL_PROFILE_SH" --selftest; then
+if ! timed "$IMPL_PROFILE_SH" --selftest; then
     echo "test_unit: implementation-profile witnesses FAILED"
     exit 1
 fi
@@ -714,7 +721,7 @@ fi
 # fixed-line Lean stub, an exit-code-forcing oracle wrapper, a tampered expectation, an other-text Lean stub)
 # must all fail at their derived counts. Record lean_frontend/docs/2026-11-07_printf-refusals-record.md.
 PRINTF_REFUSALS_SH="$(dirname "$PURITY_SH")/check_printf_refusals.sh"
-if ! "$PRINTF_REFUSALS_SH" --selftest; then
+if ! timed "$PRINTF_REFUSALS_SH" --selftest; then
     echo "test_unit: printf refusal/fix witnesses FAILED"
     exit 1
 fi
@@ -726,13 +733,13 @@ fi
 # 12-significant-digit literal may not be registered EXACT-BY-SOURCE.
 # --selftest: eight plants.
 LIBC_FLOAT_PY="$(dirname "$PURITY_SH")/check_libc_float_literals.py"
-if ! python3 "$LIBC_FLOAT_PY" --selftest || ! python3 "$LIBC_FLOAT_PY"; then
+if ! timed python3 "$LIBC_FLOAT_PY" --selftest || ! timed python3 "$LIBC_FLOAT_PY"; then
     echo "test_unit: libc dump float-literal inventory FAILED"
     exit 1
 fi
 
 # The translation's ambient zero arms must reject dead code at the boundary.
-if ! bash "$PROJECT_ROOT/scripts/test_translation_fuel.sh"; then
+if ! timed bash "$PROJECT_ROOT/scripts/test_translation_fuel.sh"; then
     echo "test_unit: translation-fuel witnesses FAILED"
     exit 1
 fi

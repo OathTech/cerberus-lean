@@ -57,6 +57,7 @@
 # fields is verdict content too (Z2 audit row Z2-P-01).
 #
 # Usage: ./scripts/test_immaculate.sh [--record-baseline]
+# Internal probes only: --observation-fixture (B9) or --kill-fixture (B8.2).
 set -uo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/common.sh"
 
@@ -69,6 +70,8 @@ TIMEOUT_SECS="${TIMEOUT_SECS:-60}"
 
 fixture_only=false
 if observation_fixture_requested "$@"; then fixture_only=true; fi
+kill_only=false
+if kill_fixture_requested "$@"; then kill_only=true; fi
 RECORD_BASELINE=false
 [[ "${1:-}" == "--record-baseline" ]] && RECORD_BASELINE=true
 
@@ -170,7 +173,8 @@ classify() {
 }
 
 : > "$OUTPUT_DIR/baseline.new"
-declare -A CUR
+# An inherited scalar would otherwise become a spurious row with key 0.
+declare -A CUR=()
 
 run_c_case() {  # $1=name $2=cfile $3=libc(0/1) [$4=--args string]
     local name="$1" c="$2" libc="$3" xargs="${4:-}" orc=0 lrc=0
@@ -215,10 +219,32 @@ echo ""
 echo "immaculate test-first lane (arc-14 S0)"
 echo "======================================"
 
-if $fixture_only; then
+prepare_libc() {
+    local libc_jsons_out j
+    local -a LIBC_JSONS
+    echo "[libc]"
+    libc_jsons_out=$("$PROJECT_ROOT/scripts/libc_prep.sh" --jsons "$OUTPUT_DIR/libcjson") \
+        || fail "libc_prep.sh --jsons failed (pin drift or oracle missing)"
+    mapfile -t LIBC_JSONS <<< "$libc_jsons_out"
+    [[ ${#LIBC_JSONS[@]} -eq 12 ]] || fail "expected 12 libc metadata jsons, got ${#LIBC_JSONS[@]}"
+    LIBC_ARGS=(--libc "$PROJECT_ROOT/tests/libc/libc.core")
+    for j in "${LIBC_JSONS[@]}"; do LIBC_ARGS+=(--libc-tu "$j"); done
+}
+
+if $kill_only; then
+    run_c_case g1-ge-funptr "$CORPUS/nolibc/g1-ge-funptr.c" 0
+    grep '^g1-ge-funptr ' "$BASELINE" > "$OUTPUT_DIR/fixture.expected" ||
+        fail "cannot read g1-ge-funptr baseline"
+    BASELINE="$OUTPUT_DIR/fixture.expected"
+elif $fixture_only; then
     # Exercise a normal verdict as well as the shared crash. The complete
     # semantic suite compares its full baseline on the ordinary path.
     run_c_case d3-s3-alignas-enum "$CORPUS/nolibc/d3-s3-alignas-enum.c" 0
+    prepare_libc
+    run_c_case g2-memcmp-uninit "$CORPUS/libc/g2-memcmp-uninit.c" 1
+    grep -E '^(d3-s3-alignas-enum|g2-memcmp-uninit) ' "$BASELINE" > "$OUTPUT_DIR/fixture.expected" ||
+        fail "cannot read fixture baseline"
+    BASELINE="$OUTPUT_DIR/fixture.expected"
 else
     echo "[nolibc]"
     for c in "$CORPUS"/nolibc/*.c; do
@@ -234,21 +260,8 @@ else
     for c in "$CORPUS"/argv/*.c; do
         run_c_case "$(basename "$c" .c)-args" "$c" 0 "ab cd"
     done
-fi
 
-echo "[libc]"
-libc_jsons_out=$("$PROJECT_ROOT/scripts/libc_prep.sh" --jsons "$OUTPUT_DIR/libcjson") \
-    || fail "libc_prep.sh --jsons failed (pin drift or oracle missing)"
-mapfile -t LIBC_JSONS <<< "$libc_jsons_out"
-[[ ${#LIBC_JSONS[@]} -eq 12 ]] || fail "expected 12 libc metadata jsons, got ${#LIBC_JSONS[@]}"
-LIBC_ARGS=(--libc "$PROJECT_ROOT/tests/libc/libc.core")
-for j in "${LIBC_JSONS[@]}"; do LIBC_ARGS+=(--libc-tu "$j"); done
-if $fixture_only; then
-    run_c_case g2-memcmp-uninit "$CORPUS/libc/g2-memcmp-uninit.c" 1
-    grep -E '^(d3-s3-alignas-enum|g2-memcmp-uninit) ' "$BASELINE" > "$OUTPUT_DIR/fixture.expected" ||
-        fail "cannot read fixture baseline"
-    BASELINE="$OUTPUT_DIR/fixture.expected"
-else
+    prepare_libc
     for c in "$CORPUS"/libc/*.c; do
         run_c_case "$(basename "$c" .c)" "$c" 1
     done
@@ -408,7 +421,7 @@ fi
 
 # --- fail-closed compare against the committed baseline ---
 rc=0
-declare -A BASE
+declare -A BASE=()
 while read -r name rest; do
     [[ -z "$name" || "$name" == \#* ]] && continue
     BASE["$name"]="$rest"
@@ -426,7 +439,9 @@ for name in "${!BASE[@]}"; do
     [[ -z "${CUR[$name]:-}" ]] && { echo "MISSING: $name in baseline but not run" >&2; rc=1; }
 done
 
-if [[ $rc -eq 0 ]] && $fixture_only; then
+if [[ $rc -eq 0 ]] && $kill_only; then
+    echo "g1-ge-funptr fixture matches the committed baseline"
+elif [[ $rc -eq 0 ]] && $fixture_only; then
     echo "OK: both immaculate fixtures match the committed baseline"
 elif [[ $rc -eq 0 ]]; then
     echo "OK: lane matches the committed baseline (MATCH except the ISO-fix register pin R5 r5-hex-subnormal-double-rounding DIFF — VALIDATION.md 'ISO-fix register'; the R1/R2/R3 pins g5-decode-question, zd-e2-ptr-string-literals, g5-escape-roundtrip, zd-r2-highbyte, zd-r2-crash-digit9, s4b-memcmp-hugesize are MATCH since 2026-11-07 (retired, trays 10/11/13 fixed in the fork) and the R7 pins zd-ta-alignas-huge-{sizeof,union-alignof,desugar} MATCH since 2026-10-30 (retired) — and the in-Lean probes g6 TRIPWIRE / illtyped-store KILL)."
