@@ -69,11 +69,15 @@ TIMEOUT_SECS="${TIMEOUT_SECS:-60}"
 # status KILL — two KILL tokens never MATCH (classify below).
 
 fixture_only=false
-if observation_fixture_requested "$@"; then fixture_only=true; fi
 kill_only=false
-if kill_fixture_requested "$@"; then kill_only=true; fi
 RECORD_BASELINE=false
-[[ "${1:-}" == "--record-baseline" ]] && RECORD_BASELINE=true
+if observation_fixture_requested "$@"; then
+    fixture_only=true
+elif kill_fixture_requested "$@"; then
+    kill_only=true
+elif record_baseline_requested "$@"; then
+    RECORD_BASELINE=true
+fi
 
 command -v timeout &>/dev/null || { echo "Error: 'timeout' not found" >&2; exit 1; }
 
@@ -83,8 +87,12 @@ fail() { echo "FAIL: $*" >&2; exit 1; }
 
 $RECORD_BASELINE || [[ -f "$BASELINE" ]] || fail "baseline not found: $BASELINE (run --record-baseline)"
 
-build_cerberus
-build_lean
+if $fixture_only || $kill_only; then
+    require_fixture_drivers
+else
+    build_cerberus
+    build_lean
+fi
 
 RUNTIME_DIR="$PROJECT_ROOT/_build/install/default"
 [[ -d "$RUNTIME_DIR" ]] || fail "runtime dir not found: $RUNTIME_DIR"
@@ -232,10 +240,10 @@ prepare_libc() {
 }
 
 if $kill_only; then
-    run_c_case g1-ge-funptr "$CORPUS/nolibc/g1-ge-funptr.c" 0
     grep '^g1-ge-funptr ' "$BASELINE" > "$OUTPUT_DIR/fixture.expected" ||
         fail "cannot read g1-ge-funptr baseline"
     BASELINE="$OUTPUT_DIR/fixture.expected"
+    run_c_case g1-ge-funptr "$CORPUS/nolibc/g1-ge-funptr.c" 0
 elif $fixture_only; then
     # Exercise a normal verdict as well as the shared crash. The complete
     # semantic suite compares its full baseline on the ordinary path.

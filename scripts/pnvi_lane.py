@@ -13,6 +13,8 @@ Input: a MANIFEST written by test_pnvi.sh, one row per line,
     <row-name>\t<mode>\t<oracle-prefix>\t<lean-prefix>\t<oracle-default-prefix or ->
 where every prefix names an observation capture (<prefix>.stdout/.stderr/.status,
 scripts/observations.sh observation_capture) and <mode> is `exhaustive` or `first`.
+If supplied, the default oracle must produce an observation or a decoded
+crash. A resource limit or an invalid capture cannot show a switch effect.
 
 Each SIDE is decoded with the shared codec (scripts/observations.py) into one of
     OBS <tokens>        a complete batch observation (the codec's `batch` policy, `full`
@@ -304,6 +306,9 @@ def main() -> int:
         default = None
         if dp != '-':
             d = classify_side(dp, False)
+            if d[0] not in ('OBS', 'CRASH'):
+                print(f'pnvi_lane: FAIL — {name}: default oracle {d[0]}: {d[1]}')
+                return 1
             default = 'same' if (d[0] == o[0] and d[1] == o[1]) else 'changed'
             sect = name.split('/')[0]
             changed.setdefault(sect, [0, 0])[0 if default == 'same' else 1] += 1

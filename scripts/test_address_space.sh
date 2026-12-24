@@ -253,17 +253,20 @@ PY
     [[ -s "$djson" ]] || fail "selftest premise: $djson missing"
     cli_case() {  # <label> <value> <expect: refuse-domain|refuse-decimal|accept> [<accepted verdict value>]
         local label="$1" v="$2" want="$3" val="${4:-}" orc=0 lrc=0 oerr lerr oout lout ok=1
-        oout=$(timeout "${TIMEOUT_SECS}s" opam exec --switch="$PROJECT_ROOT" -- "$CERBERUS_BIN" --runtime="$RUNTIME_DIR" \
+        # Cmdliner uses 124 for bad arguments. Preserve the signal status
+        # on a real timeout so a hung driver cannot count as a refusal.
+        local -a limit=(timeout --preserve-status --signal=KILL "${TIMEOUT_SECS}s")
+        oout=$("${limit[@]}" opam exec --switch="$PROJECT_ROOT" -- "$CERBERUS_BIN" --runtime="$RUNTIME_DIR" \
             --nolibc --exec --batch --mode=exhaustive --address-space-top "$v" "$dprog" 2>"$W/cli.oerr") || orc=$?
-        lout=$(timeout "${TIMEOUT_SECS}s" env LEAN_ABORT_ON_PANIC=1 "$CERBERUS_LEAN_BIN" --batch --address-space-top "$v" "$djson" 2>"$W/cli.lerr") || lrc=$?
+        lout=$("${limit[@]}" env LEAN_ABORT_ON_PANIC=1 "$CERBERUS_LEAN_BIN" --batch --address-space-top "$v" "$djson" 2>"$W/cli.lerr") || lrc=$?
         # cmdliner wraps and indents its error text: strip ANSI, join lines, collapse whitespace runs
         oerr=$(sed 's/\x1b\[[0-9;]*m//g' "$W/cli.oerr" | tr '\n' ' ' | tr -s ' '); lerr=$(tr '\n' ' ' < "$W/cli.lerr" | tr -s ' ')
         case "$want" in
             refuse-domain)
-                [[ $orc -ne 0 && $lrc -ne 0 && "$oerr" == *"the address-space top must fit an LP64 pointer: 0 < top < 2^64"* \
+                [[ $orc -eq 124 && $lrc -eq 2 && "$oerr" == *"the address-space top must fit an LP64 pointer: 0 < top < 2^64"* \
                     && "$lerr" == *"the address-space top must fit an LP64 pointer: 0 < top < 2^64"* ]] || ok=0 ;;
             refuse-decimal)
-                [[ $orc -ne 0 && $lrc -ne 0 && "$oerr" == *"not a decimal numeral"* && "$lerr" == *"not a decimal numeral"* ]] || ok=0 ;;
+                [[ $orc -eq 124 && $lrc -eq 2 && "$oerr" == *"not a decimal numeral"* && "$lerr" == *"not a decimal numeral"* ]] || ok=0 ;;
             accept)
                 [[ -n "$val" ]] || fail "cli_case accept needs the expected verdict value"
                 [[ $orc -eq 0 && $lrc -eq 0 && "$oout" == *"Defined {value: \"$val\""* && "$lout" == *"Defined {value: \"$val\""* ]] || ok=0 ;;

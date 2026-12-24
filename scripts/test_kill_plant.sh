@@ -88,6 +88,17 @@ check_fixture() {   # <label> <expected result> <baseline.new>
     printf '%s\n' "$2" | diff -u - "$3" || die "$1: unexpected fixture results"
 }
 
+# KILL bypasses token comparison, and DIFF can result from a bad
+# oracle alone. Require a complete value from the real 002-puts run.
+check_libc_oracle() {   # <002-puts.ocaml>
+    [[ $# == 1 && -f "$1.status" && $(cat "$1.status") == 0 ]] ||
+        die "missing, ambiguous or failed libc oracle: $*"
+    local token
+    token=$(python3 "$OBSERVATION_CODEC" tokens --stdout "$1" --stderr "$1.err" --status 0) ||
+        die "invalid libc oracle capture: $1"
+    [[ "$token" == VAL:* && "$token" != *$'\n'* ]] || die "expected one value from 002-puts"
+}
+
 # Direct breach, unreadable counter and descendant breach exercise
 # different branches of capped. The child status alone is insufficient.
 rc=0
@@ -121,18 +132,22 @@ check "ci_sweep SIGKILL stub -> LEAN_CRASH" $'^ci\ttests/ci/0001-emptymain[.]c\t
 check_death no_oom "$raw/sweep2"/*/ci.1.lean.{status,stderr}
 
 probe libc 1 stub_alloc "$SCRIPT_DIR/test_libc_exec.sh" --kill-fixture
+check_libc_oracle "$raw/libc"/*/libc-exec.*/002-puts.ocaml
 check_fixture libc "002-puts KILL" "$raw/libc"/*/libc-exec.*/baseline.new
 check "libc_exec -> KILL" '^  KILL  002-puts: oracle exit 0, lean exit 137 — lean: OOM-KILLED' "$WORK/libc.log"
 check_death oom "$raw/libc"/*/libc-exec.*/002-puts.lean.{status,err}
 probe libc2 1 stub_sigkill "$SCRIPT_DIR/test_libc_exec.sh" --kill-fixture
+check_libc_oracle "$raw/libc2"/*/libc-exec.*/002-puts.ocaml
 check_fixture libc2 "002-puts DIFF" "$raw/libc2"/*/libc-exec.*/baseline.new
 check "libc_exec SIGKILL -> DIFF" '^  DIFF  002-puts:$' "$WORK/libc2.log"
+check "libc_exec SIGKILL diagnostic" '^OBSERVATION ERROR: engine killed or exited 137; no completed observation$' "$WORK/libc2.log"
 check_death no_oom "$raw/libc2"/*/libc-exec.*/002-puts.lean.{status,err}
 
 # Keep the real C case. The in-Lean illtyped-store probe always says KILL.
 probe imm 1 stub_alloc "$SCRIPT_DIR/test_immaculate.sh" --kill-fixture
 check_fixture imm "g1-ge-funptr KILL | L=KILL" "$raw/imm"/*/immaculate.*/baseline.new
 check "immaculate -> KILL" '^  KILL +g1-ge-funptr +O\[ERR:.*\] L\[KILL\]$' "$WORK/imm.log"
+check "immaculate baseline" '^DEVIATION: g1-ge-funptr expected \[MATCH .*\] got \[KILL \| L=KILL\]$' "$WORK/imm.log"
 check_death oom "$raw/imm"/*/immaculate.*/g1-ge-funptr.{l.status,lerr}
 
 probe uri 1 stub_alloc "$SCRIPT_DIR/test_libxml2_uri.sh"

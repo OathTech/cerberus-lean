@@ -154,21 +154,27 @@ os.execv(REAL, [REAL] + args)'
     # PO: the ORACLE ignores the flag (its answer moves away from the pinned hashes)
     stub "$ST/oracle-strip" "$REAL_ORACLE" 'os.execv(REAL, [REAL] + [a for a in args if not a.startswith("--switches")])'
     fails=0
-    expect() { # <label> <want: green|red> <grep-pattern for the reason or ""> <env/cmd...>
-        local label="$1" want="$2" pat="$3"; shift 3
-        local out rc
+    expect() { # <label> <green|red> <reason or ""> [--also <reason>]... <env/cmd...>
+        local label="$1" want="$2" out rc pat
+        local -a reasons=("$3"); shift 3
+        while [[ "$1" == --also ]]; do reasons+=("$2"); shift 2; done
         out=$(env "$@" 2>&1); rc=$?
         if [[ "$want" == green ]]; then
-            if [[ $rc -eq 0 && "$out" == *"BASELINE OK"* ]]; then echo "  CONTROL OK [$label] -> $(grep -m1 '^SUMMARY' <<<"$out")"
+            if [[ $rc -eq 0 && "$out" == *"BASELINE OK (6 rows "* ]]; then echo "  CONTROL OK [$label] -> $(grep -m1 '^SUMMARY' <<<"$out")"
             else echo "  CONTROL FAILED [$label] rc=$rc"; tail -15 <<<"$out"; fails=$((fails+1)); fi
         else
-            if [[ $rc -ne 0 ]] && grep -qE "$pat" <<<"$out"; then echo "  PLANT OK   [$label] -> RED: $(grep -m1 -E "$pat" <<<"$out" | cut -c1-190)"
-            else echo "  PLANT FAILED [$label] rc=$rc (wanted RED matching /$pat/)"; tail -15 <<<"$out"; fails=$((fails+1)); fi
+            for pat in "${reasons[@]}"; do
+                if [[ $rc -ne 1 ]] || ! grep -qE "$pat" <<<"$out"; then
+                    echo "  PLANT FAILED [$label] rc=$rc (wanted exit 1 matching /$pat/)"
+                    tail -15 <<<"$out"; fails=$((fails+1)); return
+                fi
+            done
+            echo "  PLANT OK   [$label] -> RED: $(grep -m1 -E "${reasons[0]}" <<<"$out" | cut -c1-190)"
         fi
     }
     echo "test_pnvi: SELFTEST — selection $SEL"
     expect "control: unplanted selection" green "" "$SELF" --rows "$SEL" --keep-run "$ST/control"
-    expect "P1 Lean ignores the switch (flag stripped)" red 'litmus/pointer_from_int_disambiguation_1: class DIFF' \
+    expect "P1 Lean ignores the switch (flag stripped)" red 'litmus/pointer_from_int_disambiguation_1: DIFF — observations differ$' \
         CERB_LEAN_BIN_OVERRIDE="$ST/lean-strip" "$SELF" --rows "$pointer_row"
     expect "P6 Lean refuses everything" red 'litmus/cheri_03_ii: DIFF — lean refused at the CLI: plant: every input refused' \
         CERB_LEAN_BIN_OVERRIDE="$ST/lean-refuse" "$SELF" --rows "$bounds_row"
@@ -178,7 +184,7 @@ os.execv(REAL, [REAL] + args)'
         CERB_LEAN_BIN_OVERRIDE="$ST/lean-unnamed" "$SELF" --rows "$crash_row"
     expect "P7b refusal mirrored as the oracle's crash (both crash alike)" red 'provenance_basic_using_uintptr_t_global_yx: DIFF — the oracle crash names R-PNVI-01/R-PNVI-01b: Lean must refuse with it; lean: CRASH Concrete\.combine_prov: found a Prov_symbolic' \
         CERB_LEAN_BIN_OVERRIDE="$ST/lean-mirror" "$SELF" --rows "$crash_row"
-    expect "P8a oracle combine_prov CRASH vs Lean Error" red 'provenance_basic_using_uintptr_t_global_yx: DIFF — the oracle crash names R-PNVI-01/R-PNVI-01b: Lean must refuse with it; lean: OBS' \
+    expect "P8a oracle combine_prov CRASH vs Lean Error" red 'provenance_basic_using_uintptr_t_global_yx: DIFF — the oracle crash names R-PNVI-01/R-PNVI-01b: Lean must refuse with it; lean: OBS .*ERR:.*plant: a PNVI refusal reported as a front-end Error' \
         CERB_LEAN_BIN_OVERRIDE="$ST/lean-error" "$SELF" --rows "$crash_row"
     expect "P8b Error vs Error with a different failure class" red 'minimal/073-exit\.libc: DIFF — both Error, failure class differs' \
         CERB_LEAN_BIN_OVERRIDE="$ST/lean-errclass" "$SELF" --rows "$error_row"
@@ -186,7 +192,9 @@ os.execv(REAL, [REAL] + args)'
         CERB_LEAN_BIN_OVERRIDE="$ST/lean-symnum" "$SELF" --rows "$error_row"
     expect "P9 invariant on a pinned oracle-crash row" red 'litmus/provenance_basic_using_uintptr_t_global_yx: INVALID — lean: INVARIANT: plant\.pnvi' \
         CERB_LEAN_BIN_OVERRIDE="$ST/lean-invariant" "$SELF" --rows "$crash_row"
-    expect "PO the oracle ignores the switch" red 'litmus/cheri_03_ii: oracle-side hash [0-9a-f]{12} != baseline' \
+    expect "PO the oracle ignores the switch" red 'litmus/cheri_03_ii: DIFF — observations differ$' \
+        --also 'litmus/cheri_03_ii: oracle-side hash [0-9a-f]{12} != baseline' \
+        --also 'litmus/cheri_03_ii: default-mode comparison same != baseline changed$' \
         CERB_ORACLE_BIN_OVERRIDE="$ST/oracle-strip" "$SELF" --rows "$bounds_row"
     expect "missing Lean engine" red 'FAIL — (engines not built|Lean driver missing)' \
         CERB_LEAN_BIN_OVERRIDE="$ST/nonexistent" "$SELF" --rows "$SEL"

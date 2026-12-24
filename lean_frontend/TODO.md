@@ -711,7 +711,7 @@ resumption rulings and errata). Branch `arc/semantics-audit-repairs`.
   the census `docs/2026-09-07_pure-failure-reachability-census.md` found 0
   DISCARDABLE among the 231 pure exec-closure sites; [USER 2026-09-07] chose option C).
   Its TRIPWIRE is the failure-reach register gate (`scripts/check_failure_reach.sh`,
-  `scripts/failure_reach_register.txt`; test_unit.sh + LADDER Tier B row 11): flip
+  `scripts/failure_reach_register.txt`, run by `test_unit.sh` in Tier A row 1): flip
   conditions = a DISCARDABLE site that is REACHABLE (the gate's DISCARDABLE verdict on
   a generated dead let-binding, or the lem probe suite
   `tests/failure-probes/discarded_failures.lem`), a REACHABLE step-level site where the

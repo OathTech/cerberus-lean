@@ -68,9 +68,15 @@ TIMEOUT_SECS="${TIMEOUT_SECS:-300}"
 # 137 + capped's OOM-KILLED witness banner) is status KILL, never MATCH.
 
 fixture_only=false
-if observation_fixture_requested "$@" || kill_fixture_requested "$@"; then fixture_only=true; fi
+selftest=false
 RECORD_BASELINE=false
-[[ "${1:-}" == "--record-baseline" ]] && RECORD_BASELINE=true
+if observation_fixture_requested "$@" || kill_fixture_requested "$@"; then
+    fixture_only=true
+elif [[ $# == 1 && "$1" == --selftest ]]; then
+    selftest=true
+elif record_baseline_requested "$@"; then
+    RECORD_BASELINE=true
+fi
 
 command -v timeout &>/dev/null || { echo "Error: 'timeout' not found" >&2; exit 1; }
 
@@ -105,7 +111,7 @@ classify_pair() {
     else echo DIFF; fi
 }
 
-if [[ "${1:-}" == "--selftest" ]]; then
+if $selftest; then
     echo "test_libc_exec: SELFTEST — classifier plants on scratch token pairs (nothing in the tree is touched)"
     T=$(mktemp -d "${TMPDIR:-$PROJECT_ROOT/.tmp}/libc-exec-selftest.XXXXXXXX") || fail "mktemp failed"
     printf 'planted-row\tLOC_ONLY\t2026-10-30\t[PLANT] reviewed\n' > "$T/disp"
@@ -128,8 +134,12 @@ if [[ "${1:-}" == "--selftest" ]]; then
     if (( fails == 0 )); then echo "test_libc_exec: SELFTEST OK ($plants plants)"; exit 0; else echo "test_libc_exec: SELFTEST FAILED ($fails)"; exit 1; fi
 fi
 
-build_cerberus
-build_lean
+if $fixture_only; then
+    require_fixture_drivers
+else
+    build_cerberus
+    build_lean
+fi
 
 RUNTIME_DIR="$PROJECT_ROOT/_build/install/default"
 [[ -d "$RUNTIME_DIR" ]] || fail "runtime dir not found: $RUNTIME_DIR"

@@ -90,6 +90,35 @@ kill_fixture_requested() {
     return 1
 }
 
+# The libc and immaculate suites have no further modes after their
+# fixtures and selftests. Never write a baseline with a substitute driver.
+record_baseline_requested() {
+    if (( $# == 0 )); then return 1; fi
+    if [[ $# != 1 || "$1" != --record-baseline ]]; then
+        echo "ERROR: unknown or incompatible options: $*" >&2
+        exit 2
+    fi
+    if [[ -n "${CERB_LEAN_BIN_OVERRIDE:-}${CERB_ORACLE_BIN_OVERRIDE:-}" ]]; then
+        echo "ERROR: --record-baseline requires both real drivers" >&2
+        exit 2
+    fi
+    return 0
+}
+
+# Both fixture modes require SKIP_BUILD=1. B9 wraps the real drivers,
+# so verify those too, even though the wrappers are active overrides.
+require_fixture_drivers() {
+    if [[ ! -f "$CERBERUS_BIN" || ! -x "$CERBERUS_BIN" ||
+          ! -f "$CERBERUS_LEAN_BIN" || ! -x "$CERBERUS_LEAN_BIN" ]]; then
+        echo "ERROR: missing or non-executable fixture driver" >&2
+        exit 1
+    fi
+    verify_skip_build_freshness
+    if [[ -n "${CERB_ORACLE_BIN_OVERRIDE:-}" ]]; then
+        "$PROJECT_ROOT/tools/check_driver_fresh.sh" --check >&2 || exit 1
+    fi
+}
+
 # Binary paths
 CERBERUS_BIN="$PROJECT_ROOT/_build/default/backend/driver/main.exe"
 CERBERUS_LEAN_BIN="$PROJECT_ROOT/lean_frontend/.lake/build/bin/cerberus-lean"
