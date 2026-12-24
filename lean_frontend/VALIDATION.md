@@ -1448,12 +1448,31 @@ touch it.
 `scripts/test_inner_arg_temps.sh --gate` is Tier A row 15. The trust surface
 is exact comparison of complete ordered observation sequences between
 engines within each mode, plus the dump compatibility/parameter-binder
-refusals. It runs its selftest, all 113 minimal inputs, ten fixtures,
-sixteen corpus inputs, 45 libc inputs (the 43 single-trace `tests/libc_exec`
-files and the 2 under `exhaustive/`), three main/argc/argv witnesses and
-upstream backport witnesses 0343/0344 (189 rows; derived from the population
-and the baseline, 2026-11-20). Libc and main witnesses
-run both engines in both modes; ordinary inputs run matched switched engines.
+refusals. The population and baseline contain 189 rows. These comprise
+113 minimal inputs, ten fixtures, fourteen original corpus programs, two
+four-slot list witnesses, 45 libc inputs (43 single-trace and two exhaustive),
+three main/argc/argv witnesses and upstream backport witnesses 0343/0344.
+Libc, list and main witnesses run both engines in both modes. Other ordinary
+inputs run the matched switched engines.
+
+The [list samples](docs/2026-12-24_a15-list-arenas.md) use only slots
+0, 1 and 2. Both the list tests and the standalone measurement check
+the [frozen corpus](../scripts/fixture_corpus.sha256) before execution.
+A15 derives `witness/p07_list_sum-arena4` and
+`witness/p08_list_reverse-arena4` in its output directory by changing
+only the unique `#define ARENA 1048576` to `#define ARENA 4`. Each must
+return zero with empty streams and no blocking. Selftests check the
+derivation, deliberately wrong expected answers and a Normal-only
+Lean mutation. No resource outcome is pinned for either list.
+
+A1 still quotes the full corpus. B4 re-derives the original OCaml Core
+dumps and checks the function sections. To measure full-size execution
+separately, run `opam exec --switch=. -- ./scripts/test_inner_arg_temps.sh --measure-lists`.
+This uses the frozen originals in both modes with GNU time, 180 seconds
+per execution and a default cap of 16 GiB. A nonempty `CERB_TEST_MEM_MAX`
+overrides the default cap in either run.
+It reports time and peak RSS, requires the same complete zero results,
+and neither reads nor writes the gate baseline.
 
 The oracle-only cross-mode check is a separate sanity instrument: it
 compares the SET of distinct complete observations (value, stdout, stderr,

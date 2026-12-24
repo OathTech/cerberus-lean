@@ -8,15 +8,15 @@ function runs. Reducing just the capacity removes the resource
 failure. This investigation left the engines, fixtures, baseline and
 gate unchanged.
 
-## What the gate currently checks
+## What A15 checked before the change
 
-The [baseline](../../tests/inner_arg_temps/baseline.json) has 189 rows.
-Only these two are resource rows. A15 gives each ordinary process 4 GiB
-and 30 seconds. For these cases, it expects the switched executions
-to hit a bound and repeats both engines in Normal mode as failure
-controls. The baseline groups a cap hit and a timeout together.
-It rejects a completed comparison. The
-[last full run](2026-12-24_consumer-note-refinedc-equations.md#review-and-validation-results)
+The [baseline](../../tests/inner_arg_temps/baseline.json) at `638ea91b0`
+had 189 rows. Only these two were resource rows. A15 gives each ordinary
+process 4 GiB and 30 seconds. For these cases, it expected the switched
+executions to hit a bound and repeated both engines in Normal mode as
+failure controls. The baseline grouped a cap hit and a timeout together.
+It rejected a completed comparison. The
+[earlier full run](2026-12-24_consumer-note-refinedc-equations.md#review-and-validation-results)
 recorded eight exits of 137 and no result for either program.
 
 ## Where the memory goes
@@ -94,7 +94,7 @@ Three slots are live and the fourth stays unused. Sum follows slots
 slots 2, 0, 1 and checks the sequence 3, 2, 1 followed by a null link.
 Neither sample inspects the numerical values of the addresses.
 
-Use [`Row(expected=0)`](../../scripts/inner_arg_temps_lane.py#L399) for
+Use [`Row(expected=0)`](../../scripts/inner_arg_temps_lane.py) for
 each. Merely shrinking a successful ordinary corpus row would lose
 Normal mode. The expected-value path runs all four combinations,
 compares full ordered observations within each mode, compares the
@@ -117,11 +117,20 @@ a Lean-only timeout and timeouts on every side were also rejected.
 The existing [A1 quotation round trips](../test/CoreQuote/CoreQuoteRoundTrip.py#L285)
 and [B4 dump and function checks](../../scripts/test_verify.sh#L244)
 still use the million-slot inputs. Neither checks full-size execution.
-Keep full-size execution as a separate capacity measurement if needed.
-It took 172 seconds for these two samples alone. Changing only the
-budget would still leave the current baseline rejecting success.
+Full-size execution took 172 seconds for these two samples alone.
+Changing only the budget would have left the old baseline rejecting
+success.
 An engine fix for large arrays would need to preserve the semantics of
 zero initialization, padding and pointer provenance in both models.
+
+## Decision
+
+[USER 2026-12-24] Use the four-slot witnesses for A15 and keep the
+million-slot runs as a separate performance measurement. This preserves
+the full-size translation checks and makes wrong execution results
+observable in the routine gate. See the
+[lane instructions](../VALIDATION.md#the-inner_arg_temps-differential-lane)
+for current commands.
 
 ## Reproduction
 

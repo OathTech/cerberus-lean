@@ -18,8 +18,9 @@ memory cap (KILL) and the wall clock (TIMEOUT) are one baseline spelling
 (`baseline_side` / `baseline_class`), because which is hit first depends on box
 load; FUEL stays its own kind. The row line and results.json keep the kind.
 
-The three main witnesses and every tests/libc_exec row run all four
-engine/mode combinations. The oracle cross-mode sanity check compares SETS
+The three main witnesses, two four-slot list witnesses and every
+tests/libc_exec row run all four engine/mode combinations. The
+oracle cross-mode sanity check compares SETS
 of distinct complete observations, ignoring only order and multiplicity.
 It is separate from the exact per-mode engine trust surface. Counts are
 reported, never pinned. Fuzzing applies the same oracle cross-mode rule.
@@ -28,13 +29,14 @@ The mode probes inspect actual Core conventions, independently of verdicts
 (which ought to agree across modes). The dump/mode plants test both directions.
 Ordinary corpora are exhaustive/nolibc; libc mirrors test_libc_exec.sh:
 single-trace top-level inputs and exhaustive/exhaustive inputs. Timeouts:
-30 seconds ordinary, 300 libc; every subprocess is capped at 4G by default.
+30 seconds ordinary, 300 libc; every gate subprocess is capped at 4G by default.
+--measure-lists runs the two unmodified inputs separately (16G, 180 seconds).
 """
 from __future__ import annotations
 
 import argparse
 from collections import Counter
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 import json
 import os
 from pathlib import Path
@@ -66,6 +68,8 @@ ROOT = Path(__file__).resolve().parent.parent
 SW = '--switches=inner_arg_temps'
 RT = '--runtime=_build/install/default'
 BASELINE = ROOT / 'tests/inner_arg_temps/baseline.json'
+LIST_SOURCES = (Path('lean_frontend/corpus/p07_list_sum.c'),
+                Path('lean_frontend/corpus/p08_list_reverse.c'))
 
 
 class Failure(RuntimeError):
@@ -85,6 +89,23 @@ class Row:
     libc: bool = False
     args: tuple[str, ...] = ()
     expected: int | None = None
+    four_slot_arena: bool = False
+
+
+def check_list_fixtures():
+    # Focused runs and standalone measurements do not necessarily run A1.
+    check = subprocess.run([ROOT / 'scripts/check_fixture_freeze.sh'], cwd=ROOT)
+    require(check.returncode == 0, 'list witnesses require the frozen corpus')
+
+
+def four_slot_source(raw: bytes) -> bytes:
+    """Both frozen samples link slots 0, 1 and 2. Change only the static capacity."""
+    definition = b'#define ARENA 1048576'
+    # Both files have just this one preprocessor directive. Reject extra
+    # directives rather than trying to parse C comments or macro expansion.
+    require([line for line in raw.split(b'\n') if b'#' in line] == [definition],
+            'expected exactly one #define ARENA 1048576 in the frozen list fixture')
+    return raw.replace(definition, b'#define ARENA 4')
 
 
 def population():
@@ -97,9 +118,15 @@ def population():
         paths = sorted((ROOT / folder).glob(pattern))
         require(paths, f'empty corpus: {folder}/{pattern}')
         for p in paths:
+            source = p.relative_to(ROOT)
+            if source in LIST_SOURCES:
+                # Keep the original fixtures for A1, B4 and --measure-lists.
+                continue
             name = p.parent.name if label == 'fixtures' else p.stem
-            rows.append(Row(f'{label}/{name}', p.relative_to(ROOT),
+            rows.append(Row(f'{label}/{name}', source,
                             'first' if label == 'libc' else 'exhaustive', label.startswith('libc')))
+    for source in LIST_SOURCES:
+        rows.append(Row(f'witness/{source.stem}-arena4', source, expected=0, four_slot_arena=True))
     for stem, args, value in [('main-args', ('--args', 'ab cd'), 0),
                               ('recursive-main', (), 7),
                               ('recursive-main-args', ('--args', 'ab cd'), 42)]:
@@ -277,11 +304,13 @@ def check_baseline(actual, path, selection=None):
 
 
 class Runner:
+    default_mem_max = '4G'
+
     def __init__(self, oracle, lean, out, report_only=False):
         self.oracle, self.lean, self.out = str(oracle), str(lean), Path(out)
         self.report_only = report_only   # the Tier C csmith-corpus sweep only; see classify
         self.out.mkdir(parents=True, exist_ok=True)
-        self.env = dict(os.environ, CERB_MEM_MAX=os.environ.get('CERB_TEST_MEM_MAX', '4G'),
+        self.env = dict(os.environ, CERB_MEM_MAX=os.environ.get('CERB_TEST_MEM_MAX') or self.default_mem_max,
                         LEAN_ABORT_ON_PANIC='1', NO_COLOR='1', TERM='dumb')
         self.metadata = None
 
@@ -397,6 +426,14 @@ class Runner:
         print('PLANT OK (measured argument spelling used as a bare local -> printer collision; Normal control passes)', flush=True)
 
     def row(self, row, cross=False):
+        if row.four_slot_arena:
+            # Materialize once so both oracle executions and the Cabs bridge
+            # consume the same bytes. Never write into the frozen corpus.
+            source = self.out / (row.source.stem + '-arena4.c')
+            data = four_slot_source((ROOT / row.source).read_bytes())
+            with source.open('xb') as stream:
+                stream.write(data)
+            row = replace(row, source=source)
         js = self.bridge(row)
         sides = {}
         libc_cross = row.name.startswith('libc/')
@@ -482,6 +519,8 @@ class Runner:
 
     def run(self, rows, cross=False):
         require(rows, 'empty selection')
+        if any(r.four_slot_arena for r in rows):
+            check_list_fixtures()
         self.mode_probes()
         self.dump_plants()
         results, errors = {}, []
@@ -500,6 +539,69 @@ class Runner:
         return results
 
 
+class ListMeasurement(Runner):
+    """Time the original million-slot inputs without changing A15's limits or baseline."""
+
+    default_mem_max = '16G'
+
+    def capture(self, label, command, seconds=30, cwd=ROOT):
+        if '--batch' not in command:  # Keep the usual probes and Cabs bridge.
+            return super().capture(label, command, seconds, cwd)
+        stats = self.out / (label.replace('/', '__') + '.time')
+        timed = ['/usr/bin/time', '-f', '%e s, %M KiB peak RSS', '-o', stats, *command]
+        prefix = super().capture(label, timed, 180, cwd)
+        status = Path(prefix + '.status').read_text().strip()
+        require(status == '0', f'{label}: measurement failed (exit {status}, see {prefix}.stderr)')
+        measurement = stats.read_text().strip()
+        require(measurement, f'{label}: empty GNU time output')
+        print(f'  {label}: {measurement}', flush=True)
+        return prefix
+
+
+def measure_lists(args):
+    check_list_fixtures()
+    runner = ListMeasurement(args.oracle, args.lean, args.out / 'full-lists')
+    print(f"Full-size list measurement: {runner.env['CERB_MEM_MAX']}, 180 s per execution, no baseline", flush=True)
+    runner.mode_probes()
+    for source in LIST_SOURCES:
+        runner.row(Row(f'full/{source.stem}', source, expected=0))
+
+
+def list_plants(control, rows):
+    original = b'#define ARENA 1048576\n'
+    for raw in (b'', b'#define ARENA 8\n', original * 2, original + b'# define ARENA 8\n',
+                original + b'#undef ARENA\n', original + b'#undef/**/ARENA\n#define/**/ARENA 8\n'):
+        try:
+            four_slot_source(raw)
+        except Failure:
+            continue
+        raise Failure('an unexpected list arena declaration was accepted')
+
+    # A shared wrong answer must fail even when both engines agree in both modes.
+    changes = {'p07_list_sum': (b'expected_sum = 10;', b'expected_sum = 11;', 1),
+               'p08_list_reverse': (b'expected[] = {3, 2, 1};', b'expected[] = {3, 2, 0};', 3)}
+    witnesses = [r for r in rows if r.four_slot_arena]
+    require({r.source.stem for r in witnesses} == changes.keys(), 'missing list witness')
+    for row in witnesses:
+        raw = (ROOT / row.source).read_bytes()
+        small = (control.out / (row.source.stem + '-arena4.c')).read_bytes()
+        require(raw.count(original) == 1 and small == raw.replace(original, b'#define ARENA 4\n'),
+                f'{row.name}: unexpected four-slot source')
+        old, new, code = changes[row.source.stem]
+        require(small.count(old) == 1, f'{row.name}: expected answer plant needs an update')
+        plant = control.out / (row.source.stem + '-wrong.c')
+        with plant.open('xb') as stream:
+            stream.write(small.replace(old, new))
+        try:
+            control.row(replace(row, name=row.name + '-wrong', source=plant, four_slot_arena=False))
+        except Failure as exc:
+            require('expected witness observation differs' in str(exc) and f'Specified({code})' in str(exc),
+                    f'{row.name}: wrong failure for a shared bad answer: {exc}')
+        else:
+            raise Failure(f'{row.name}: accepted a shared wrong answer')
+    print('PLANT OK (list arena drift and shared wrong sum and reversal answers rejected)', flush=True)
+
+
 def selftest(args):
     selection = re.compile(r'^witness/|^libc/(002-puts|039-strerror-assert)$')
     rows = [r for r in population() if selection.search(r.name)]
@@ -507,6 +609,7 @@ def selftest(args):
     actual = control.run(rows)
     check_baseline(actual, args.baseline, selection)
     print('SELFTEST CONTROL OK', flush=True)
+    list_plants(control, rows)
     control.transport_plants()
     # Real engine wrappers like test_pnvi.sh: strip the actual command-line
     # switch, not the instrument's expected result. Each convention probe must fail.
@@ -532,17 +635,18 @@ def selftest(args):
                     '\np=subprocess.run([real]+sys.argv[1:],capture_output=True)\n'
                     'out=p.stdout\nif "--switches=inner_arg_temps" not in sys.argv:\n'
                     '    out=out.replace(b"Specified(42)",b"Specified(43)").replace(b"Specified(7)",b"Specified(8)")\n'
+                    '    out=out.replace(b"Specified(0)",b"Specified(1)")\n'
                     'sys.stdout.buffer.write(out)\nsys.stderr.buffer.write(p.stderr)\n'
                     'sys.exit(p.returncode if p.returncode>=0 else 128-p.returncode)\n')
     stub.chmod(0o755)
     runner = Runner(args.oracle, stub, args.out / 'normal-lean-change')
-    for name, message in [('witness/recursive-main-args', 'matched-mode complete-sequence disagreement'),
-                          ('libc/002-puts', 'matched-mode complete-sequence disagreement')]:
+    for name in ['witness/recursive-main-args', 'libc/002-puts', 'witness/p07_list_sum-arena4',
+                 'witness/p08_list_reverse-arena4']:
         try:
             runner.row(next(r for r in rows if r.name == name))
         except Failure as exc:
-            require(message in str(exc), f'wrong cross-mode failure: {exc}')
-            print(f'PLANT OK (Normal-only Lean result changed -> {message})', flush=True)
+            require('matched-mode complete-sequence disagreement' in str(exc), f'wrong cross-mode failure: {exc}')
+            print(f'PLANT OK (Normal-only Lean change rejected on {name})', flush=True)
         else:
             raise Failure(f'Normal-only Lean change was accepted: {name}')
     # Different paths may repeat or reorder the same complete observations
@@ -664,7 +768,7 @@ def selftest(args):
             raise Failure(f'LOC_ONLY plant accepted a non-location-only pair ({why})')
     require(loc_only((o_loc,), (l_unk,)) and not loc_only((o_loc,), (o_loc,)), 'loc_only: identical pairs are not location-only')
     print('PLANT OK (LOC_ONLY: the location-only pair classified in both modes; five neighbours rejected)', flush=True)
-    print('SELFTEST OK (control; both stripped-switch stubs; Normal-only main/libc mutations; both dump/mode plants; both binder plants; printer collision; sequence/set controls; five baseline plants; the resource-kind plants; outcome failures)', flush=True)
+    print('SELFTEST OK (control; list arenas and answers; both stripped-switch stubs; Normal-only main/libc/list mutations; both dump/mode plants; both binder plants; printer collision; sequence/set controls; five baseline plants; the resource-kind plants; outcome failures)', flush=True)
 
 
 def fuzz(args):
@@ -760,6 +864,8 @@ def main():
     modes.add_argument('--gate', action='store_true')
     modes.add_argument('--observe', action='store_true')
     modes.add_argument('--record-baseline', action='store_true')
+    modes.add_argument('--measure-lists', action='store_true',
+                       help='time both original list inputs in both modes (16G, 180 s, GNU time, no baseline)')
     modes.add_argument('--fuzz', type=int, metavar='COUNT', help='Csmith single-trace measurement, no baseline')
     modes.add_argument('--csmith-corpus', action='store_true',
                        help='Tier C: the fuzz logic over the committed tests/csmith corpus, no baseline')
@@ -770,8 +876,13 @@ def main():
     require(args.shard is None or args.csmith_corpus, '--shard applies to --csmith-corpus only')
     for engine in [args.oracle, args.lean]:
         require(engine.is_file() and os.access(engine, os.X_OK), f'missing engine: {engine}')
-    require(not (args.rows and (args.gate or args.selftest or args.record_baseline or args.fuzz is not None or args.csmith_corpus)), 'selection cannot certify or record the whole gate')
+    require(args.rows is None or not (args.gate or args.selftest or args.record_baseline or args.measure_lists
+                                      or args.fuzz is not None or args.csmith_corpus),
+            '--rows is only available for focused baseline checks and --observe')
     args.out.mkdir(parents=True, exist_ok=True)
+    if args.measure_lists:
+        measure_lists(args)
+        return
     if args.csmith_corpus:
         csmith_corpus(args)
         return

@@ -5,8 +5,6 @@
   "corpus/p04_arr_sum": {"class": "AGREE", "lean": "069e16247d14", "mode": "exhaustive", "oracle": "069e16247d14"},
   "corpus/p05_find_first": {"class": "AGREE", "lean": "069e16247d14", "mode": "exhaustive", "oracle": "069e16247d14"},
   "corpus/p06_arr_reverse": {"class": "AGREE", "lean": "069e16247d14", "mode": "exhaustive", "oracle": "069e16247d14"},
-  "corpus/p07_list_sum": {"class": "RESOURCE oracle:KILL|TIMEOUT", "lean": "082663a812d6", "mode": "exhaustive", "normal_status": {"class": "RESOURCE oracle:KILL|TIMEOUT", "lean": "082663a812d6", "oracle": "082663a812d6"}, "oracle": "082663a812d6"},
-  "corpus/p08_list_reverse": {"class": "RESOURCE oracle:KILL|TIMEOUT", "lean": "082663a812d6", "mode": "exhaustive", "normal_status": {"class": "RESOURCE oracle:KILL|TIMEOUT", "lean": "082663a812d6", "oracle": "082663a812d6"}, "oracle": "082663a812d6"},
   "corpus/p09_call_contract": {"class": "AGREE", "lean": "069e16247d14", "mode": "exhaustive", "oracle": "069e16247d14"},
   "corpus/p10_gcd_rec": {"class": "AGREE", "lean": "069e16247d14", "mode": "exhaustive", "oracle": "069e16247d14"},
   "corpus/p10alt_rsum_rec": {"class": "AGREE", "lean": "069e16247d14", "mode": "exhaustive", "oracle": "069e16247d14"},
@@ -186,6 +184,8 @@
   "upstream/0343-subzero-floating-to-_Bool": {"class": "AGREE-FIRST", "lean": "48766d6c1e8d", "mode": "first", "oracle": "48766d6c1e8d"},
   "upstream/0344-ptr-to-_Bool-param": {"class": "AGREE-FIRST", "lean": "50dc1e72f684", "mode": "first", "oracle": "50dc1e72f684"},
   "witness/main-args": {"class": "AGREE", "cross_mode": "SAME_SET", "lean": "069e16247d14", "mode": "exhaustive", "oracle": "069e16247d14"},
+  "witness/p07_list_sum-arena4": {"class": "AGREE", "cross_mode": "SAME_SET", "lean": "069e16247d14", "mode": "exhaustive", "oracle": "069e16247d14"},
+  "witness/p08_list_reverse-arena4": {"class": "AGREE", "cross_mode": "SAME_SET", "lean": "069e16247d14", "mode": "exhaustive", "oracle": "069e16247d14"},
   "witness/recursive-main": {"class": "AGREE", "cross_mode": "SAME_SET", "lean": "4ba9df2ccba2", "mode": "exhaustive", "oracle": "4ba9df2ccba2"},
   "witness/recursive-main-args": {"class": "AGREE", "cross_mode": "SAME_SET", "lean": "59a41d0ff43c", "mode": "exhaustive", "oracle": "59a41d0ff43c"}
 }

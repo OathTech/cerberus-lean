@@ -2,6 +2,7 @@
 # Matched inner_arg_temps lane. --gate runs the plants then the whole lane.
 # --selftest, --rows REGEX, --observe and --record-baseline are focused tools;
 # only --gate / an unselected baseline check certify the complete population.
+# --measure-lists is a separate measurement of the original full-size lists.
 # The Python instrument documents observations, limits and baseline classes.
 set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/common.sh"
