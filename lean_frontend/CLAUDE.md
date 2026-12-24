@@ -53,10 +53,10 @@ which commands each tier runs.
    checks pass. State what ran and what remains unchecked. Tier A is
    available for broader feedback. There is no separate Tier A requirement
    for commits, handoffs or review.
-2. **Review.** Before every merge, propose the scope and scale of an
-   independent review to the user. They may trim or waive the review.
-   Review the complete candidate, resolve findings and check the fixes
-   before starting the full run.
+2. **Review.** Every landing on mainline requires independent review.
+   Whoever manages the work chooses the scope and number of reviewers
+   based on the risk. Review the complete candidate, resolve findings
+   and check the fixes before starting the full run.
 3. **Landing candidate.** Regenerate both trees and rebuild in the
    worktree. One full Tier A+B run must pass on the exact clean, reviewed
    commit. A+B includes Tier A. A selection of lanes or results combined

@@ -17,6 +17,10 @@ Every table row in the [ladder](../../scripts/LADDER.md) is unchanged.
 The new prose changes the whole-file hash recorded by the runner. The
 parsed commands, arguments and order are identical to `e20b26b48`.
 
+[USER 2026-12-24] Independent review is required before each mainline
+landing. The person or agent managing the work chooses the scope and
+number of reviewers without a separate approval round.
+
 ## Gate composition for discussion
 
 [AGENT 2026-12-24] These recommendations have **no effect on gate
