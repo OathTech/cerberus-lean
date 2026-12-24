@@ -32,10 +32,11 @@ Its partial printer/checker and native plugin are instrument code outside the
 exec cone, enumerated in [VALIDATION §3](VALIDATION.md#core-quotation-instrument-boundary). The complete
 `test_unit.sh` also builds/checks the OCaml oracle and needs the explicit
 fork-drift prerequisites in [VALIDATION.md](VALIDATION.md#provisioning-the-fork-drift-oracle).
+Passing a test name selects one executable and still runs the shared
+checks. For one executable alone, use the [focused recipe](CLAUDE.md#testing).
 
 ```bash
 opam exec --switch=. -- ./scripts/test_unit.sh
-opam exec --switch=. -- ./scripts/test_unit.sh fresh-int-test
 ```
 
 Current unit tests:
@@ -226,7 +227,7 @@ directories is refused (BUG-3). `scripts/common.sh` exports
 
 | Script | Purpose |
 |--------|---------|
-| `scripts/LADDER.md` | THE test-ladder tiers (arc-6 S4): Tier A fast ladder (every commit), Tier B slow ladder (slice boundaries / close-out / pre-merge), Tier C reporting instruments — the normative meaning of "fast/slow ladder" |
+| [`scripts/LADDER.md`](../scripts/LADDER.md) | Executable membership. Fast mode runs A, full mode runs A+B and Tier C is for reporting. See [when to run checks](CLAUDE.md#2-landing-on-mainline). |
 | `scripts/common.sh` | Shared helpers (build, run, paths). `build_lean` builds EVERY Lake root + the exe (`lake build CerberusLean cerberus-lean`, hotfix 2026-09-20 on the audit's M2: a root nothing imports — `CerbMem_lemMeasureProofs`, `CerbConcurrency`, `Cabs_to_ail_auxiliary` — can no longer go stale unnoticed; measured 17 s first pass / 1 s steady on a warm tree; its content is pinned in `scripts/fork_drift_manifest.txt`, re-pinned with a dated NOTE) |
 | `scripts/test_parse.sh` | Test Cabs JSON bridge on .c files |
 | `scripts/test_core.sh` | Test Core text parser: C → --pp core → Lean |

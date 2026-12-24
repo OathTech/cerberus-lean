@@ -44,75 +44,63 @@ In brief:
 
 ## 2. Landing on mainline
 
-**Nothing lands on `mdd/cerberus-lean` unless the full validation battery has
-been run on the exact commit being landed and is green. Skipping or
-shortening it must never happen unless the user explicitly and directly asks
-for exactly that, for that landing** ([USER 2026-11-24]). A setup task, a
-one-line fix to a gate script or a "trivial" change is a landing like any
-other.
+The [validation decision](docs/2026-12-24_validation-workflow.md) sets
+when to run checks. [`scripts/LADDER.md`](../scripts/LADDER.md) defines
+which commands each tier runs.
 
-- **The battery** is the tiers of [`scripts/LADDER.md`](../scripts/LADDER.md),
-  the executable authority for their membership. **Tier A** (the fast
-  ladder): every commit and every claim that a piece of work is done.
-  **Tier A + Tier B** (the slow ladder): slice boundaries, close-out, any
-  checkpoint claim or audit, and **before any merge to mainline**.
+1. **Development and local commits.** Build the affected targets and run
+   focused tests for the change. Commit on the work branch once those
+   checks pass. State what ran and what remains unchecked. Tier A is
+   available for broader feedback. There is no separate Tier A requirement
+   for commits, handoffs or review.
+2. **Review.** Before every merge, propose the scope and scale of an
+   independent review to the user. They may trim or waive the review.
+   Review the complete candidate, resolve findings and check the fixes
+   before starting the full run.
+3. **Landing candidate.** Regenerate both trees and rebuild in the
+   worktree. One full Tier A+B run must pass on the exact clean, reviewed
+   commit. A+B includes Tier A. A selection of lanes or results combined
+   across commits cannot certify a candidate. Only an explicit user
+   request to shorten or waive a check for this landing permits doing so.
+4. **Approval.** Report the commit, checks, results and omissions. Get
+   explicit user sign-off for that exact fast-forward to `mdd/cerberus-lean`.
+   If mainline moves, rebase, reassess the diff, validate the new
+   candidate under these rules and request fresh sign-off. No merge
+   commits or forced ref updates. Each push needs separate explicit
+   authorization.
+5. **After landing.** In the primary checkout, regenerate and rebuild
+   affected artifacts, then verify freshness before writing the landing
+   note. For the generated trees run `tools/check_lem_sync.sh --check`
+   and `tools/check_lem_sync.sh --check-lean`. Record driver stamps only
+   after rebuilding the corresponding drivers successfully, then run
+   `tools/check_driver_fresh.sh --check`. Row 1 already ran in A+B.
 
-  ```bash
-  python3 scripts/release.py --list                        # what will run
-  opam exec --switch=. -- ./scripts/ci_lean.sh --mode fast # Tier A
-  opam exec --switch=. -- ./scripts/ci_lean.sh             # Tier A + B (pre-merge)
-  ```
+**Documentation only.** Check accuracy, links and commands. No ladder,
+rebuild or row 1 is required for prose alone, including a landing record.
+Review and sign-off still apply. Inspect `git diff --name-only BASE HEAD`
+and `git diff BASE HEAD` with the mainline base or, for follow-up docs,
+the tested commit as `BASE`. If source, build rules, scripts, tests,
+probes, fixtures, pins, baselines or other validation inputs change,
+review the revision and repeat A+B on the new commit. This includes
+Markdown tables read by gates. Prose in the same file qualifies only
+when the inputs used by the gate are unchanged.
 
-- **One run, on the exact commit, from re-derived generated trees**
-  ([USER 2026-11-23]). A run on an earlier commit plus re-runs of some rows
-  and an argument about which files changed is not landing evidence. The one
-  exception: commits after the run that change documentation only (Markdown
-  records, notes, reviews) do not need a new run. Anything else after the
-  run (a script, a test or probe file, a baseline, a pin, a table a gate
-  parses, any source) means a new full run on the new commit. Check with
-  `git diff --name-only`, not by description.
-- **A subset is not a certification.** `--lane` selections, a single script,
-  or the one suite that showed a failure are labelled by the rows they ran
-  and never reported as the ladder. A run with a missing prerequisite, a
-  timeout, changed source or an override in the environment
-  (`CERB_FORK_DRIFT_DEV_SKIP`, `CERB_ORACLE_BIN_OVERRIDE`,
-  `CERB_LEAN_BIN_OVERRIDE`, `CERB_DRIVER_FRESH_OVERRIDE`) is not green.
-- **A lane you cannot run is a blocker, not a footnote.** If a corpus, an
-  oracle build or a tool is missing, provision it (§4) or stop and say so.
-  Do not land around it.
-- **Certification integrity.** Validation of changes that affect build rules
-  runs cache-disabled (`DUNE_CACHE=disabled`, `--force`) from re-derived
-  generated trees; audit plants mandate rebuild-after-revert; a gap between
-  the artifact that was verified and the artifact that is loaded is a
-  finding.
-- **Kernel replay is a named trust gate** ([USER 2026-10-18]). For any slice
-  that adds or changes proofs (measure-sufficiency carriers,
-  `*_lemMeasureProofs.lean`, the Props-only seams), run
-  `lake env leanchecker` over the built `.olean` of the affected modules
-  before the slice-exit claim, and quote the modules and the checker's exit
-  status in the record. A failed or skipped replay is a red gate, never a
-  note. The axiom censuses of ladder row 1 remain the per-commit check.
-- **The pre-merge audit ask is unconditional.** Before any merge, propose an
-  audit scope and scale to the user. They may waive or trim it; the ask is
-  never skipped.
-- **Merges are ff-only, exactly, on the user's explicit sign-off for that
-  merge.** If the mainline moved: rebase, re-gate, re-ask. No merge commits,
-  no `git branch -f`, no pointer surgery. Ask with the evidence: which rows
-  ran, on which commit, with what result, and which did not. The user's
-  approval of a landing is not a waiver of gates you did not tell them were
-  outstanding as a requirement.
-- **No push without authorization.** `git push` is a separate action,
-  authorized explicitly at the point of the push. Standing permission does
-  not exist.
-- **The primary checkout follows every landing** ([USER 2026-10-16]). Gates
-  run in worktrees; the primary checkout's generated trees, stamps and
-  binaries do not move with a fast-forward. After any ff onto the mainline
-  there: `opam exec --switch=. -- make clean-prelude-src prelude-src
-  lean-prelude-src`, rebuild (OCaml, then the capped `lake build`), run
-  ladder row 1 there, and only then write the landing note.
-- **Red means stop.** Report a failing gate as a failure, with its output.
-  No baseline, register or gate changes to get green without an independent
-  explanation of why the new value is right.
+**Proof changes.** Before claiming a Lean result, inspect `#print axioms`
+on the headline theorems. Only `propext`, `Classical.choice` and
+`Quot.sound` are standard. Replay the affected modules with
+`lake env leanchecker` and the build with `lake check` (§3 caps apply).
+Record the modules and replay exit statuses. An unsandboxed diagnostic
+leaves the sandboxed check outstanding. A failed or skipped replay blocks
+the claim. The full run still includes the row 1 axiom census.
+
+**Fail closed.** Stop on a failed gate and report its output. Missing
+prerequisites, timeouts, changed inputs or overrides (`CERB_FORK_DRIFT_DEV_SKIP`,
+`CERB_ORACLE_BIN_OVERRIDE`, `CERB_LEAN_BIN_OVERRIDE`,
+`CERB_DRIVER_FRESH_OVERRIDE`) invalidate the run. Provision missing
+dependencies (§4) before proceeding. Changes to build rules require
+`DUNE_CACHE=disabled` and `--force`. Rebuild after reverting a planted
+fault. Investigate discrepancies between verified and loaded artifacts.
+Any baseline, register or gate change needs an independent explanation.
 
 ## 3. Working practices
 
@@ -124,11 +112,11 @@ chat.
   mainline except user-sanctioned hotfixes; never commit on `master`
   (upstream-tracking). Parked branches are records: wrong-abstraction work is
   pruned, not merged. Roles: [root CLAUDE.md](../CLAUDE.md#branch-roles).
-- **Orchestrator and worker.** Workers commit their own work: only on green
-  gates, one coherent commit per slice, the message stating what was
-  verified. The orchestrator independently re-verifies gates at boundaries; a
-  worker's claim of green is never accepted as evidence. A committed park
-  record ends the slice: working past it without approval is a violation.
+- **Orchestrator and worker.** Workers commit their own work in coherent
+  slices after the focused checks in §2. State what passed in the commit
+  message. The orchestrator independently verifies the results against the
+  candidate and runs the landing gate once. A committed park record ends
+  the slice. Work beyond it needs approval.
   Status pings get an immediate interim reply.
 - **Record integrity.** Quoted machine outputs are verbatim; derived tallies
   are labelled as derived. Decisions carry provenance, `[AGENT date]` for
@@ -371,21 +359,29 @@ under [Lem backend interaction](#lem-backend-interaction). A container
 
 ## Testing
 
-The ladder (§2) is the test surface; [`scripts/LADDER.md`](../scripts/LADDER.md)
-has every row, its bar and its cost. While developing, run the rows your
-change touches, for example:
+From a built, synchronized worktree, use a targeted build and executable
+for quick feedback. Even with a test name, `test_unit.sh` runs the shared
+row 1 checks. To run just the fresh-integer test from the repository root,
+use the following commands.
 
 ```bash
-opam exec --switch=. -- ./scripts/test_unit.sh                 # row 1: unit exes + build-time gates
-opam exec --switch=. -- ./scripts/test_unit.sh fresh-int-test  # one unit exe
-opam exec --switch=. -- ./scripts/test_exec.sh --check-baseline  # tests/minimal vs its baseline
+(
+    set -eu
+    cd lean_frontend
+    ../scripts/capped lake build --wfail fresh-int-test
+    ../scripts/capped .lake/build/bin/fresh-int-test
+)
 ```
 
-Hand-written unit tests live in `lean_frontend/test/Unit/<Name>Test.lean`,
-each with a `[[lean_exe]]` in `lakefile.toml` that exits 0 on pass. What each
-unit test, gate script and lane checks is catalogued in
-[REFERENCE.md](REFERENCE.md#testing). Running a few rows while you work is
-development; it is not the gate run that §2 requires.
+Consult [REFERENCE.md](REFERENCE.md#testing) for the tests. Use
+`python3 scripts/release.py --list` for lane IDs. After provisioning
+(§4), choose the command that matches the check you need.
+
+| Scope | Command from the repository root |
+|---|---|
+| Minimal execution baseline only | `opam exec --switch=. -- ./scripts/ci_lean.sh --mode fast --lane A2` |
+| Optional Tier A | `opam exec --switch=. -- ./scripts/ci_lean.sh --mode fast` |
+| Reviewed landing candidate | `opam exec --switch=. -- ./scripts/ci_lean.sh --mode full` |
 
 ## IMPORTANT: Hand-written files must be copied to `generated/`
 

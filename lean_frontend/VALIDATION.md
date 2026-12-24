@@ -1581,24 +1581,21 @@ Transport still assumes different symbols live together have different
 printed names within a procedure: unnamed symbols are numbered `a_<n>`,
 C names are unique within their scopes, and argument values now have their
 own numbered spelling. The checks guard the two demonstrated ways this
-assumption can fail, not arbitrary scope reuse. Since quotation hygiene Q4
-(2026-10-26; the inner_arg_temps review's P2-3) a third SPEEDBUMP — not
-transport fidelity — is `scripts/libc_prep.sh --check` (Tier B row 14 as
-`--selftest`, a claim-point REPORT rather than a per-commit gate — moved out
-of row 1 at the pre-merge review's P3-4, [AGENT 2026-10-27, orchestrator;
-relayed by the coordinator]: discipline points get claim-point reports, not
-gates): it prints each `.co` at `-d5`
+assumption can fail, not arbitrary scope reuse.
+
+The bare-name census checks another potential ambiguity. Tier B row 14
+runs [`scripts/libc_prep.sh --selftest`](../scripts/libc_prep.sh#L107).
+A changed census calls for review and makes the command fail, which
+blocks a green full run. The check prints each `.co` at `-d5`
 (every symbol `name{number}`), keeps the procs the pinned text transports
 and compares, per proc, the bare names that map to more than one symbol
 number against the reviewed register `tests/libc/bare_name_census.tsv`
 (`scripts/libc_bare_name_census.py`; six rows per variant: `decfloat`'s
 block-local `carry`/`tmp`, the `div`/`ldiv`/`lldiv` function-vs-struct-tag
 pairs, `vfscanf`'s block-local `tmp`; none a parameter rebinding, none shown
-live together). A new, vanished or recounted row fails loudly. The census
-is of the printed spelling; the principled fix stays the queued transport
-item. The principled queued fix
-is numbering every named symbol with metadata joins, or structured
-transport; see [TODO](TODO.md#queued-larger-work) and
+live together). This checks printed spellings. Establishing transport
+fidelity still needs numbering every named symbol with metadata joins
+or structured transport. See [TODO](TODO.md#queued-larger-work) and
 [tray 65](docs/upstream-tray/65-inner-arg-temps-core-symbol-loss.md).
 
 ## 4. What is compared, against what
@@ -1735,13 +1732,12 @@ Lane semantics worth knowing:
   lane's own audited design: its rows classify oracle-INDEPENDENT
   gcc-agreement, where an improvement is a skip-class row starting to
   agree with gcc — e.g. after an unrelated fix lands on mainline —
-  and blocking every commit on re-recording that scoreboard would
+  and blocking a landing on re-recording that scoreboard would
   make the gate fire on good news; the improvement is still printed,
   and re-records remain dedicated instrument commits). Since
   2026-09-02 [USER] the lane is a Tier B GATE on that asymmetric
-  contract: rc must be 0 at slice boundaries / pre-merge. Baseline
-  updates are instrument changes: dedicated commit, justification in
-  the header.
+  contract. It must exit 0 in the candidate's full run. Baseline
+  updates require a dedicated commit and justification in the header.
 - **Plant tests.** Gates and lanes are themselves tested by
   deliberate sabotage: break the thing the gate should catch, watch
   it go red, revert, re-verify green. A gate that has never caught a
@@ -2119,23 +2115,18 @@ cursor), not a characterisation of failure.
 
 ## 8. How often
 
-Per `scripts/LADDER.md`: Tier A (every commit) = `test_unit.sh` +
-the exec baselines + bytes + libc_exec + multi_tu + parse + core +
-elab + the uri gate + cn_coverage; Tier B (slice boundaries,
-pre-merge) adds the full libxml2 battery, the tests/ci suites,
-`test_verify.sh`, `test_immaculate.sh`, the speclab gate lanes, the
-gcc second-oracle lane (`test_gcc_oracle.sh --check-baseline` — a
-GATE since 2026-09-02 [USER]), the pristine-oracle lane (row 10, widened
-2026-09-16, + its chvalid row 12) and the harness plant batteries
-(`test_hang_plant.sh`, `test_kill_plant.sh`; `test_renumber_plants.sh`
-rides `test_unit.sh`); Tier C are the committed reporting
-instruments (`test_ci_sweep.sh`, the csmith full pass, fuzz). Probe
-corpora that are neither gates nor scoreboards (`tests/parity-probes`,
-`tests/mem-scale-probes`,
-`tests/csmith_findings`) are enumerated in LADDER.md as instruments.
-`scripts/release.py` reads executable membership from `scripts/LADDER.md`:
-`--mode fast` selects Tier A, and `--mode full` selects A+B. It records source,
-artifact and external-input identities, complete lane logs and completion.
+The [landing rules](CLAUDE.md#2-landing-on-mainline) govern timing.
+Use focused checks for development and local commits. After independent
+review, run A+B once on the exact landing candidate. Use documentation
+checks alone for prose changes. Changes to the register in §2 or other
+inputs consumed by validation require the full run. After landing,
+rebuild affected artifacts and verify freshness.
+
+[`scripts/release.py`](../scripts/release.py) reads the command tables in
+[`scripts/LADDER.md`](../scripts/LADDER.md). Fast mode selects Tier A.
+Full mode selects both A and B. Tier C reports run separately, including
+any required for a particular claim. The runner records source, artifact
+and external-input identities, complete lane logs and completion.
 A complete full run requires a clean commit, including visible untracked
 files and no hidden index entries. LemLib must be a clean checkout at the
 manifest revision. Invalid inputs stop the full run before dispatch.

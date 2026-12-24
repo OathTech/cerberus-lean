@@ -1,31 +1,28 @@
-# The test ladder (arc-6 S4; decision [AGENT:S4], see the arc-6 decision log)
+# The test ladder
 
-Reader orientation (2026-09-25, inventory at
-`bb487dda7c56981e76d67f53ae16e874cfe5ed61`): the
+The tables define **what runs**. The
+[project rules](../lean_frontend/CLAUDE.md#2-landing-on-mainline) define
+**when to run it**. Older timings and references to per-commit checks in
+the row descriptions explain the original placement of those rows.
+
+Use focused builds and tests during development and for local commits.
+For a reviewed landing candidate, run A+B once on the exact clean commit.
+A separate Tier A run is optional. Documentation-only changes get accuracy,
+link and command checks. See the
 [frontend README](../lean_frontend/README.md#validation-levels-and-prerequisites)
-separates newcomer smoke, row 1 plus six small lanes, and the full ladder.
-The upstream Git/generated-tree prerequisites for row 1 are in
-[VALIDATION](../lean_frontend/VALIDATION.md#provisioning-the-fork-drift-oracle).
-A complete `--mode fast` run selects every Tier A row; `--mode full`
-selects A+B. Both need the external fixtures listed by the rows they select.
-A manual subset is labelled by its actual rows, never “full certification”.
-Full A+B requires a clean commit. During development use the affected
-commands directly or select rows with `--lane`. Keep Python assertions
-enabled. Build all inventoried artifacts before recording their identities.
+for setup and [VALIDATION](../lean_frontend/VALIDATION.md#provisioning-the-fork-drift-oracle)
+for the upstream inputs required by row 1.
+
+From the repository root, `python3 scripts/release.py --list` prints
+the command IDs. `--mode fast` runs Tier A and `--mode full` runs A+B.
+The CI entry `opam exec --switch=. -- ./scripts/ci_lean.sh` defaults to
+full mode. During development run the affected commands directly or
+select rows with `--lane ID`. Label a subset by its actual rows.
+Every A and B command must exit 0 for a full run to pass. This includes
+the B14 census, whose row describes the findings as a report. Keep Python
+assertions enabled and build all inventoried artifacts before recording
+their identities.
 The inherited GitHub workflows do not run this Lean ladder.
-
-
-Three documented tiers. "The fast ladder" and "the slow ladder" below are
-the normative meanings of those phrases in charters, decision logs, and
-merge checklists from arc 6 on. Every command runs from the repo root;
-every gating command must exit 0.
-
-`python3 scripts/release.py --mode fast` executes Tier A; `--mode full`
-executes Tier A+B. `--list` prints the command IDs parsed directly from the
-tables below. A `--lane ID` selection is explicitly a subset, never a full
-tier certification. The CI entry is `opam exec --switch=. -- ./scripts/ci_lean.sh`
-(full by default), after the README installation and the selected rows'
-additional prerequisites. No custom global Git configuration is required.
 
 The runner retains raw logs, source/build identities and a versioned report
 under `.tmp/release/` (or a fresh `--out` directory). Missing commands,
@@ -37,7 +34,7 @@ writes proposed scoreboard/baseline artifacts into the report directory.
 Follow current ownership: the legacy csmith run is excluded from this
 charter's dispatch. No automatic reporting campaign follows a full run.
 
-## Tier A — fast ladder (every commit / worker boundary claim)
+## Tier A — fast ladder
 
 Order is the conventional run order; all are fail-closed gates.
 
@@ -63,16 +60,10 @@ Order is the conventional run order; all are fail-closed gates.
 
 | 15 | `./scripts/test_inner_arg_temps.sh --gate` | **inner_arg_temps matched-mode trust surface.** 189 rows (113 minimal, 10 fixtures, 14 original corpus programs, 2 four-slot list witnesses, 45 libc inputs, 3 main/argc/argv witnesses, upstream 0343/0344). Compare complete ordered engine sequences within each mode. Libc, list and main witnesses run both modes. Oracle cross-mode checks compare sets of full observations, ignoring order and multiplicity. The list witnesses require zero and retain the sample links and payloads. A1 and B4 still use the original million-slot files. The baseline pins row names, classes and distinct observation or status hashes. Failure controls include the registered 039 assert. Resource classifications distinguish fuel exhaustion from a load-dependent cap hit or timeout. Selftests exercise switch stripping, Normal-only mutations, arena drift, shared wrong list answers, sequence and set mutations, dump and binder refusals, printer collision, baseline and resource classifications. 4G per process, 30 s ordinary / 300 s libc. See [VALIDATION](../lean_frontend/VALIDATION.md#the-inner_arg_temps-differential-lane) for the separate full-size measurement. rc 0 |
 
-Measured wall time (arc-6 S4, warm builds): ~4-5 min for the full tier
-on the reference machine (the exec baseline suites dominate; the uri
-gate itself is ~1 min once both binaries are built). Cold builds add
-whatever dune+lake need.
+## Tier B — additional checks for the full ladder
 
-## Tier B — slow ladder (slice boundaries, close-out certification, pre-merge)
-
-Everything in Tier A, plus the rows below. `scripts/release.py --mode full`
-executes this membership; `test_unit.sh` also bundles the codec and runner's
-small hermetic plants. The tables are the executable membership authority.
+Full mode runs every Tier A command followed by the rows below.
+`test_unit.sh` also bundles the codec and runner's small hermetic plants.
 
 | # | Command | Bar |
 |---|---------|-----|
@@ -94,16 +85,9 @@ small hermetic plants. The tables are the executable membership authority.
 | 16 | `./scripts/check_macro_type_ranks.sh --full` | **The macro-type-rank witness, every program** (contract D14, corrected 2026-11-14; split from row 1 on the pre-merge review's F5, [AGENT 2026-11-14, orchestrator], the gate-cruft rule; record `lean_frontend/docs/2026-11-14_wchar-rank-record.md` §4): the 126 programs of `tests/macro_type_ranks/` — the row-1 core's 114 plus twelve GENERATED programs: six gcc-pinned `limits_*` (the limit macros of the shipped headers other than `WCHAR_*`/`WINT_*` and the direct `__cerbvar_*` spellings, 7,337 expressions: types the correction did not change) and six bulk KEPT matrices pinned to pristine's line (`kept_limits_pairs_1..2`, `kept_wchar_obj_std_*`, `kept_wchar_obj_macro`, `kept_wchar_self`, 6,798 expressions of upstream's behaviour for `wchar_t`/`wint_t`); 104 gcc-pinned, 19 KEPT, 2 residual, 1 gap, the counts pinned; the same script, the same pin files (read once), no pin of its own; `--selftest --full` runs the D14 plant over all 19 KEPT rows. The fourteen generated programs are the output of `tests/macro_type_ranks/generate.py` (committed; `--check` re-measures on this tree's oracle, an un-forked Cerberus and gcc and compares byte for byte: a claim-point instrument, not a row). Measured 2026-11-14: 87 s, 1 min 42 s with `--selftest` |
 | 17 | `./scripts/check_attribute_carriage.sh --full` | **The attribute-carriage witness, the whole matrix** (contract D19, 2026-11-20; the row-1 core is the consumer's ten placements, the `cerb::` rows, one program per placement class, the redeclaration and argument-token rows and the `cerb::with_address` refusal at every placement class, this row every program, the whole 32 x 5 `with_address` matrix included; record `lean_frontend/docs/2026-11-20_attribute-preservation-record.md`): the 419 programs of `tests/attribute_carriage/` on both engines — 196 pinned sets of `attribute:` lines, 13 verdicts, 10 stops, 198 parse stops (184 of them the one `cerb::with_address` refusal text), 1 undefined-behaviour verdict, 1 refusal pinned whole; 313 negative-control rows differ from pristine. Measured about 50 s. |
 
-**Battery placement decision [AGENT:S4]:** `test_libxml2.sh` was
-out-of-ladder in arc 5 (~35 min, 28 slices). After the arc-6 S3
-consolidation (~8 min, 4 slices) it JOINS the ladder — but in Tier B,
-not Tier A: 8 minutes would roughly double the per-commit gate, and the
-battery's sensitivity surface (exec semantics, memory model, map
-representations, the lem pin) is exactly the slice-boundary surface.
-Any change touching those seams should run Tier B even mid-slice.
-Debug aid: a single slice (`./scripts/test_libxml2.sh
-chvalid_battery_00`, ~2.5 min) is a useful smoke between full runs but
-is NOT a certification substitute.
+For changes to execution semantics, memory, maps or the Lem pin,
+`./scripts/test_libxml2.sh chvalid_battery_00` exercises one slice
+during development. B1 runs all four on the landing candidate.
 
 ## Tier C — reporting instruments (committed numbers, NOT gates)
 
@@ -161,5 +145,5 @@ a record, never a pass/fail for the tree.
   `scripts/test_kill_plant.sh`.
   Baselines re-derived in the dedicated instrument commit recorded in
   `lean_frontend/docs/2026-09-02_mem-scale-record.md` §S2.
-* Close-out certification = Tier B green + Tier C artifacts current +
+* Close-out certification = A+B green + Tier C artifacts current +
   the arc's charter-specific bars (see the arc merge checklist).
