@@ -72,30 +72,25 @@ of this work's scope.
   checks are downstream work; the operator reported acceptance on September 24
   (SUPPORTED.md), without a new independently measured downstream pin.
 
-## Next customer triage — RefinedC simulation
+## RefinedC simulation
 
-[USER 2026-12-23] Triage these four requests after the current customer
-landing. All four are open. The RefinedC team's
+[USER 2026-12-23] Prioritize the RefinedC team's follow-up requests
+after the earlier customer fixes. Their
 `cerberus-lean-simulation-requests.md` and `cerberus-lean-type-equations.md`
 concern proof access and replay on pin `3d07098b8215`. The team reports
 no execution discrepancy. The initial
 fragment uses one translation unit, signed integer functions, no libc or
 global objects, concrete memory, Hafnium and the default switches.
 
-1. **Integer type equations, first priority.** The first integer load in
-   an open function already needs these equations, before driver startup
-   matters. In [genTypesAux.lem](../frontend/model/ail/genTypesAux.lem),
-   expose `interpret_genType` on `GenBasic` and `interpret_genIntegerType`
-   on `Concrete`, `Promote` and `Usual` by reduction or kernel-checked
-   lemmas. Cover variable inputs for induction, including nested sums,
-   with the caller's location and implementation. Defer `inject_type`
-   on `Basic` until the proof covers typing itself.
-2. **Empty global merge.** Unblock the proof that a
-   translated program starts with no globals. Make
-   `@merge_globs a b [] [] [] = []` available by reduction or an exported
-   kernel-checked lemma in the production translation path. The current
-   proof stops at opaque `topo_order`. Check the implication through
-   `translate` and `convert_file`. This asks only for the empty case.
+The [consumer note](docs/2026-12-24_consumer-note-refinedc-equations.md)
+covers items 1 and 2. Items 3–5 remain open for triage.
+
+1. **Integer type equations.** The first load in an open function and
+   nested sums now have the four requested equations by reduction.
+   Defer `inject_type` on `Basic` until the proof covers typing itself.
+2. **Empty global merge.** The empty ordering and polymorphic merge
+   reduce to `[]`. The startup proof carries this through `translate`
+   and `convert_file`. The nonempty ordering loop remains partial.
 3. **Explicit elaboration digest.** Assess passing the translation unit's
    digest alongside the fresh seed through the driver's real elaborator,
    including `fresh_elab_sym` and `PrefFunArg`. Prove the symbol equation
@@ -108,6 +103,14 @@ global objects, concrete memory, Hafnium and the default switches.
    [fn_arg_return.c](../tests/impl_profile/fn_arg_return.c) under both
    profiles (reported results 29 Hafnium and 34 default) and reject
    mismatches in both directions.
+5. **Small CLI fuel budgets.** The team's `cerberus-lean-cli-fuel.md`
+   reports that calling `bump(41)` under Hafnium at `61efcbad9` with
+   budgets 4 or 5 exhausts the compound-assignment traversal during
+   translation. With `LEAN_ABORT_ON_PANIC=1` this gives SIGABRT instead
+   of the driver's structured exhaustion on `3d07098b8215`. Both give a
+   structured error at 6 and 10 and return 42 at 38. Clarify the CLI
+   contract and consider separate translation and execution budgets.
+   Preserve loud failure on exhausted pure traversals.
 
 ## Customer-reported items (2026-12-21)
 

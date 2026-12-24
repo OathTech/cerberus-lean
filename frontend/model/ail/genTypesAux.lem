@@ -297,6 +297,7 @@ let rec interpret_genIntegerType loc impl git : errorM integerType =
       interpret_genIntegerType loc impl git2 >>= fun ity2 ->
       return (AilTypesAux.usual_arithmetic_integer impl ity1 ity2)
   end
+declare {lean} termination_argument interpret_genIntegerType = automatic
 
 val interpret_genBasicType: Loc.t -> IntegerImpl.implementation -> genBasicType -> errorM basicType
 let interpret_genBasicType loc impl = function
@@ -334,6 +335,7 @@ let rec interpret_genType loc impl gty =
     | GenByte ->
         ret Byte
   end
+declare {lean} termination_argument interpret_genType = automatic
 
 val interpret_genTypeCategory: Loc.t -> IntegerImpl.implementation -> genTypeCategory -> errorM typeCategory
 let interpret_genTypeCategory loc impl = function

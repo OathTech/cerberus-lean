@@ -47,6 +47,7 @@ import Monadic_parsing
 import Nondeterminism
 import Utils
 import Translation
+import Unit.TranslationEquationsTest
 import Unit.TranslationFuelTest
 import Unit.NDFuelStabilityTest
 

@@ -238,17 +238,24 @@ let empty_dep map =
   Set.fromList (List.map fst (List.filter (fun (_, edges) -> Set.null edges) map))
 
 (* Topological order of globals *)
-val topo_order: list Symbol.sym -> set Symbol.sym ->
+val topo_order_loop: list Symbol.sym -> set Symbol.sym ->
   list (Symbol.sym * set Symbol.sym) -> list Symbol.sym
-let rec topo_order l s g =
+let rec topo_order_loop l s g =
   if Set.null s then l
   else begin
     let n = Set_extra.choose s in
     let g = List.map (fun (m, edges) -> (m, edges \ {n}))
       (List.filter (fun (n', _) -> n <> n') g) in
     let s' = empty_dep g in
-    topo_order (n::l) (Set.(union) (s \ {n}) s') g
+    topo_order_loop (n::l) (Set.(union) (s \ {n}) s') g
   end
+
+(* Expose the existing base case to Lean even though the loop is partial.
+   A nonempty ready set takes the original path with the same accumulator. *)
+val topo_order: list Symbol.sym -> set Symbol.sym ->
+  list (Symbol.sym * set Symbol.sym) -> list Symbol.sym
+let topo_order l s g =
+  if Set.null s then l else topo_order_loop l s g
 
 let merge_globs gs1 gs2 def_tents =
   let gs = gs1 ++ gs2 in

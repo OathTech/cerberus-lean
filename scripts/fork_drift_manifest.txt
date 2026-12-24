@@ -337,6 +337,10 @@
 # 2026-12-23. scripts/common.sh adds one guard for B9 fixture selection.
 # Fixture selection requires both engine overrides and a standalone flag.
 # Normal driver paths, build, freshness and capture logic are unchanged.
+# 2026-12-24. RefinedC proof equations. The two Lean termination
+# declarations in genTypesAux.lem leave genTypesAux.ml byte-identical.
+# core_linking.lem and core_linking.ml expose the empty ready set before
+# calling the original ordering loop. The file inventories are unchanged.
 [meta]
 merge-base=c3ff8c53f05982745f9b3a10b3d05442e214bcb5
 lem-pin=8ef02fafaaf542502133eafd9129ec00ca01df48
@@ -470,7 +474,7 @@ util/cerb_location.ml
 100644 d0a92503d04964e24d8123e4c1c42b35d7926c1d207049704868362c294bcc42 frontend/model/ail/ailSyntax.lem
 100644 bd19655cf6978dc7563558dbbdcc64202407e63b2216e9c4c839fb994f61df2d frontend/model/ail/ailTypesAux.lem
 100644 cb5c28b31fb150925944814090d1fac7febe7d1d7c34c9dec586698258f18209 frontend/model/ail/ailWf.lem
-100644 27e12e0343cb1d2bf12e43540c43c5dd785716aeaea40b90fab6d93ebe0e1bda frontend/model/ail/genTypesAux.lem
+100644 78697ff4ee287354538bbe0b012e0a6a24949e0a210e2941ac358030c2e9e0d2 frontend/model/ail/genTypesAux.lem
 100644 d249ff57d9047feb6e738c80b946416de41a2d891dfccc4c458312f030051fad frontend/model/ail/genTyping.lem
 100644 80ae210b93edaab2803223dd90521f9574a29ce659121e93b4b08a39612304ad frontend/model/annot.lem
 100644 59d2cd240e91897161704a8bdd5fc91d3688aed8ddb1ddae1cd02724a85b135d frontend/model/any.lem
@@ -486,7 +490,7 @@ util/cerb_location.ml
 100644 bf183f3dc55fb5d962089cba9ebc82485a204d34958de5381cf784e155935504 frontend/model/core.lem
 100644 dee01667c7056938400f1ce4befd199b8f2c5bcdef6ae34fa59ae8a80558af37 frontend/model/core_aux.lem
 100644 f1d4a618bd0b38b2152d827e5c3962831e198137c7faedbf16e5b60ae83197f2 frontend/model/core_eval.lem
-100644 850b962d8df949fdec93af1781d03fe41797a7fe1e6a24c2bed2b485ad6a5ffe frontend/model/core_linking.lem
+100644 630bfed2537bee31120445774f7753614655ca5c434189b78afa56487d3e4e23 frontend/model/core_linking.lem
 100644 d909e2338157a6d9903abd9e608e87345aa9a68cf1611d07d8327b30fce8719a frontend/model/core_reduction.lem
 100644 0630b14d31c11aa34ff2765ac1810d80aeadc02d4497ba80af0eb348bfff1db2 frontend/model/core_rewrite.lem
 100644 5f48b77c80e37636b9baa20ab3ebe93f606740c5d7510fa4404109b875d29571 frontend/model/core_rewrite2.lem
@@ -574,7 +578,7 @@ c163f7e6814246fd451ba3d6e3169bc85f1a08da1f0ccf068b73e865d742e385 cabs_to_ail.ml
 2aa6b9549f463fc3959e16400413602e7e75eedad4fe7946bc162edb8b896d0e constraint.ml
 efe1a293fdf87eb7a264b3d5a2705d9f9421115f9137772c0b6a539a5049b8fb core.ml
 5a20bc6b1e3e4cd9af04c1316e4a2b8354ccfab68e2fea3561acfd7cdfb3a093 core_aux.ml
-a6d357b94d327511a30455cdffe527ee8daa8c3472733579db26816c5725612b core_linking.ml
+294851615ec14f973c011502781fb042b847ea16bf8719cd6d9107b5c522b4b0 core_linking.ml
 bad2eba7e2838b9a7c224bbbd2b1569ecf9f93a09760630a57f751539ee37e47 core_reduction.ml
 d9fb64b8e630459b702f48590327ba060b9883f2e8dcb8aee2a4b6973117977c core_run.ml
 b9f1e58c1d52cd0680a56e7dcd4e3d8e5d2eadbe1d1575f4ad0442d3efd2b3a5 core_run_aux.ml
