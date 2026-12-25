@@ -213,6 +213,23 @@ def withRegionsAndCursor (locs : List Loc) (locOpt : Option Loc) : Loc :=
 
 /-! ## Queries -/
 
+/-- stable-names: a 9-bit tag of a source file's name (FNV-1a over its
+    bytes, modulo 512), so that statements at the same line and column in
+    two files of one translation unit (a file and one it includes) get
+    different keys. -/
+def stableFileTag (f : String) : Nat :=
+  (f.toUTF8.foldl (fun h b => ((h ^^^ b.toUInt32) * 16777619)) (2166136261 : UInt32)).toNat % 512
+
+/-- stable-names (opt-in): the key the elaborator's stable numbering
+    derives a statement's fresh symbols from (Translation_effect.stable_key):
+    the (line, column) where a location starts, the line widened by the
+    file's tag (`stableFileTag file * 2^16 + line`; lines from 2^16 on give
+    no key). -/
+def stablePos : Loc → Option (Nat × Nat)
+  | .unknown | .other _ | .regions [] _ => none
+  | .point pos | .region pos _ _ | .regions ((pos, _) :: _) _ =>
+    if pos.line < 65536 then some (stableFileTag pos.file * 65536 + pos.line, pos.col) else none
+
 def getFilename : Loc → Option String
   | .unknown | .regions [] _ => none
   | .other _ => some "<internal>"

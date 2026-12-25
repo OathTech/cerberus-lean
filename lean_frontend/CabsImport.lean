@@ -904,6 +904,40 @@ def parseJsonWithAllLabels (input : String) :
     Except String (String × translation_unit × Array String × Array String) := do
   labelsOfParsed (← Json.parse input |>.mapError toString)
 
+/-- Stable names (opt-in, `CERB_STABLE_NAMES=1`): every position's lexing pair
+    (`lexing_file`, `lexing_line`: the position in the preprocessed text) set to
+    its source pair (`file`, `line`). The preprocessor collapses a run of more
+    than 8 blank lines into a line marker, so a line-preserving deletion slice
+    (deleted lines blanked) shifts the lexing line of every position after the
+    blanked range while the source positions stay; the slice's shared code would
+    then elaborate to Core whose locations differ from the original's. Lexing
+    positions are provenance: cerberus-lean reads them to tell positions apart
+    and to print them. Off by default (the document is imported as exported). -/
+partial def normLexingPositions (j : Json) : Json :=
+  match j with
+  | .arr elems => .arr (elems.map normLexingPositions)
+  | .obj kvs =>
+    let src : Option (Json × Json) :=
+      match kvs.get? "file", kvs.get? "line", kvs.get? "col", kvs.get? "lexing_file",
+          kvs.get? "lexing_line" with
+      | some f@(.str _), some l, some _, some _, some _ => some (f, l)
+      | _, _, _, _, _ => none
+    Json.mkObj (kvs.foldl (fun acc k v =>
+      let v' := match src, k with
+        | some (f, _), "lexing_file" => f
+        | some (_, l), "lexing_line" => l
+        | _, _ => normLexingPositions v
+      (k, v') :: acc) []).reverse
+  | j => j
+
+/-- `parseJsonWithAllLabels`, with the lexing positions normalised first when
+    `stable` (`normLexingPositions`; `CERB_STABLE_NAMES=1`). -/
+def parseJsonWithAllLabelsStable (stable : Bool) (input : String) :
+    Except String (String × translation_unit × Array String × Array String) := do
+  let json ← Json.parse input |>.mapError toString
+  labelsOfParsed (if stable then normLexingPositions json else json)
+
+
 /-- `parseJsonWithAllLabels` without the lexing labels: the translation unit, the digest
     and the source-file labels (the input of `Main.refuseLibraryLocations`). -/
 def parseJsonWithFiles (input : String) : Except String (String × translation_unit × Array String) := do
